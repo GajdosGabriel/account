@@ -38,7 +38,9 @@ class FetchMailboxes extends Command
             try {
                 $this->fetch($mailbox, $reader, $processor);
             } catch (\Throwable $e) {
-                $failed = true;
+                // Ojedinelý výpadok poskytovateľa sa o dve minúty napraví sám – chybou
+                // príkazu (ERROR v logu) je až zlyhanie dvakrát po sebe.
+                $failed = $failed || $mailbox->imap_error !== null;
                 $mailbox->forceFill(['imap_checked_at' => now(), 'imap_error' => mb_substr($e->getMessage(), 0, 2000)])->save();
                 Log::warning('messaging.fetch_failed', ['mailbox' => $mailbox->id, 'error' => $e->getMessage()]);
                 $this->error("{$mailbox->from_address}: {$e->getMessage()}");

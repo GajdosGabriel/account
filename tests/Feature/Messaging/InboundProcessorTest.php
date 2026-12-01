@@ -422,6 +422,29 @@ class InboundProcessorTest extends TestCase
         $this->assertSame(1, ConversationMessage::where('direction', 'in')->where('imap_uid', 41)->count());
     }
 
+    public function test_prikaz_fetch_zlyha_az_pri_opakovanom_vypadku_schranky(): void
+    {
+        $this->app->instance(MailboxReader::class, new class implements MailboxReader
+        {
+            public function fetch(Mailbox $mailbox, int $afterUid, int $limit): iterable
+            {
+                throw new \RuntimeException('connection failed');
+            }
+
+            public function latestUid(Mailbox $mailbox): int
+            {
+                throw new \RuntimeException('connection failed');
+            }
+
+            public function test(Mailbox $mailbox): void {}
+        });
+
+        $this->artisan('messaging:fetch')->assertSuccessful();
+        $this->assertSame('connection failed', $this->mailbox->fresh()->imap_error);
+
+        $this->artisan('messaging:fetch')->assertFailed();
+    }
+
     public function test_odpoved_operatora_z_inboxu_ide_do_vlakna(): void
     {
         $sent = $this->sendOrderMessage('1234', 'jan@firma.test');
