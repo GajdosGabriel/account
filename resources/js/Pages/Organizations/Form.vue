@@ -137,7 +137,7 @@ const lookupIco = async () => {
                     loading: false,
                     ok: true,
                     message: t('organizations.form.lookup.filled', {
-                        register: data.source === 'ares' ? 'ARES' : 'RPO',
+                        register: { ares: 'ARES', orsf: 'ORSF' }[data.source] ?? 'RPO',
                     }),
                 };
             }

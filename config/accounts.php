@@ -55,6 +55,13 @@ return [
         'timeout' => 10,
     ],
 
+    // Záloha pre SK, keď RPO neodpovie alebo vráti chybu.
+    'orsf' => [
+        'enabled' => filter_var(env('ACCOUNTS_ORSF_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'base_url' => rtrim((string) env('ACCOUNTS_ORSF_BASE_URL', 'https://api.orsf.sk/v1'), '/'),
+        'timeout' => 4,
+    ],
+
     'vies' => [
         'enabled' => filter_var(env('ACCOUNTS_VIES_ENABLED', true), FILTER_VALIDATE_BOOL),
         'base_url' => rtrim((string) env('ACCOUNTS_VIES_BASE_URL', 'https://ec.europa.eu/taxation_customs/vies/rest-api'), '/'),

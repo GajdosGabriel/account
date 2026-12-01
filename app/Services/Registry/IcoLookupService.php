@@ -3,13 +3,16 @@
 namespace App\Services\Registry;
 
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Vyhľadanie firmy podľa IČO vo verejných registroch.
- *  - SK: RPO (Register právnických osôb, ŠÚ SR) – api.statistics.sk
+ *  - SK: RPO (Register právnických osôb, ŠÚ SR) – api.statistics.sk;
+ *    keď neodpovie, záloha api.orsf.sk
  *  - CZ: ARES (Ministerstvo financií ČR) – ares.gov.cz
  *  - DIČ dopĺňame z Registra účtovných závierok (registeruz.sk), RPO ho nevracia.
  *
@@ -55,8 +58,103 @@ class IcoLookupService
         } catch (\Throwable $e) {
             Log::warning('Registry lookup failed', ['ico' => $ico, 'source' => $source, 'error' => $e->getMessage()]);
 
+            // Záloha je len slovenská – ARES náhradu nemá.
+            if ($country === 'sk' && ($fallback = $this->fromOrsf($ico))) {
+                // Kratšia cache: keď sa RPO vráti, má dostať zase prednosť.
+                Cache::put("{$source}:{$ico}", $fallback, now()->addHour());
+
+                return $fallback;
+            }
+
             return ['found' => false, 'source' => $source, 'error' => __('messages.registry.rpo_unavailable')];
         }
+    }
+
+    /**
+     * Záloha pre výpadok RPO: api.orsf.sk (agregátor verejných registrov).
+     * Vracia rovnaké kľúče ako `fromRpo()`. Jej zlyhanie sa prehltne – volajúci
+     * potom ohlási nedostupný register.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function fromOrsf(string $ico): ?array
+    {
+        if (! config('accounts.orsf.enabled')) {
+            return null;
+        }
+
+        try {
+            // Krátky strop – čakanie na RPO už mohlo minúť väčšinu času volajúceho.
+            $response = $this->client()
+                ->timeout((int) config('accounts.orsf.timeout', 4))
+                ->get(config('accounts.orsf.base_url')."/companies/{$ico}")
+                ->throw();
+
+            $entity = $response->json();
+            $name = $entity['name'] ?? null;
+
+            if (blank($name)) {
+                return null;
+            }
+
+            // `address` je zapísané sídlo, polia v koreni sú jeho skrátená podoba.
+            [$street, $streetNo] = $this->splitStreet(
+                (string) (data_get($entity, 'address.street') ?: data_get($entity, 'street'))
+            );
+            [$section, $insert] = $this->splitRegistrationNumber($entity['registerNumber'] ?? null);
+
+            $legalFormText = filled($entity['legalForm'] ?? null) ? Str::ucfirst($entity['legalForm']) : null;
+            $established = $entity['establishedOn'] ?? null;
+
+            return [
+                'found' => true,
+                'source' => 'orsf',
+                'name' => $name,
+                'legal_name' => $name,
+                'legal_form' => $this->guessLegalForm($legalFormText, $name),
+                'legal_form_text' => $legalFormText,
+
+                'ico' => $ico,
+                'dic' => $entity['dic'] ?? null,
+                'ic_dph' => $entity['icdph'] ?? null,
+
+                'street' => $street,
+                'street_no' => $streetNo,
+                'city' => data_get($entity, 'address.city') ?: data_get($entity, 'city'),
+                'postal_code' => data_get($entity, 'address.postalCode') ?: data_get($entity, 'psc'),
+                // Register posiela len kód kraja (SK010), nie názov.
+                'region' => null,
+                'country' => 'SK',
+
+                'register_court' => $entity['registerOffice'] ?? null,
+                'register_section' => $section,
+                'register_insert' => $insert,
+                'established_at' => $established ? substr($established, 0, 10) : null,
+
+                // Účtovné výkazy majú stovky kB a do snímky registra nepatria.
+                'raw' => Arr::except($entity, ['filings']),
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('Registry fallback failed', ['ico' => $ico, 'source' => 'orsf', 'error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    /**
+     * "Primaciálne námestie 429/1" -> ulica a číslo. Obec bez ulíc má len číslo.
+     *
+     * @return array{0: ?string, 1: ?string}
+     */
+    protected function splitStreet(string $value): array
+    {
+        $value = trim($value);
+
+        if (preg_match('/^(?:(.*?)\s+)?(\d+[0-9A-Za-z\/\-]*)$/u', $value, $parts)) {
+            return [$parts[1] ?: null, $parts[2]];
+        }
+
+        return [$value ?: null, null];
     }
 
     /**

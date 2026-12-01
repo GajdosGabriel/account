@@ -63,6 +63,45 @@ class IcoLookupTest extends TestCase
             ->assertJsonPath('name', 'Orange Slovensko, a.s.');
     }
 
+    public function test_pri_vypadku_rpo_pouzije_zalozny_register(): void
+    {
+        Http::fake([
+            'api.statistics.sk/*' => Http::response([], 500),
+            'api.orsf.sk/*' => Http::response([
+                'name' => 'Hlavné mesto Slovenskej republiky Bratislava',
+                'dic' => '2020372596',
+                'icdph' => 'SK2020372596',
+                'legalForm' => 'obec',
+                'establishedOn' => '1991-01-01T00:00:00.000Z',
+                'address' => ['street' => 'Primaciálne námestie 429/1', 'city' => 'Bratislava', 'postalCode' => '81101'],
+                'filings' => [['period' => '2025']],
+            ]),
+        ]);
+
+        $this->actingAs(User::factory()->create())
+            ->postJson('/lookup/ico', ['ico' => '00603481'])
+            ->assertOk()
+            ->assertJsonPath('found', true)
+            ->assertJsonPath('source', 'orsf')
+            ->assertJsonPath('legal_form_text', 'Obec')
+            ->assertJsonPath('street', 'Primaciálne námestie')
+            ->assertJsonPath('street_no', '429/1')
+            ->assertJsonPath('ic_dph', 'SK2020372596')
+            ->assertJsonPath('established_at', '1991-01-01')
+            ->assertJsonMissingPath('raw.filings');
+    }
+
+    public function test_ked_zlyhaju_oba_registre_ohlasi_nedostupnost(): void
+    {
+        Http::fake(['*' => Http::response([], 500)]);
+
+        $this->actingAs(User::factory()->create())
+            ->postJson('/lookup/ico', ['ico' => '00603481'])
+            ->assertOk()
+            ->assertJsonPath('found', false)
+            ->assertJsonPath('error', __('messages.registry.rpo_unavailable'));
+    }
+
     public function test_neznamu_firmu_dotiahne_z_registra(): void
     {
         Http::fake([
