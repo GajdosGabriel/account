@@ -21,8 +21,14 @@ class ReplyExtractor
         '/^Am\b.+\bschrieb\b.*:?\s*$/iu',
         '/^Le\b.+\ba écrit\s*:?\s*$/iu',
         '/^\S+@\S+\s+(wrote|napísal|napsal|schrieb):?\s*$/iu',
+        // Gmail po slovensky/česky bez „Dňa“: „ut 24. 11. 2026 o 16:45 Meno <a@b.sk> napísal(a):“.
+        // Čas alebo adresa v riadku odlíši hlavičku od vety, ktorú napísal klient.
+        '/^(?=.*(?:\d{1,2}:\d{2}|\S+@\S+)).*\b(?:napísal|napsal)(?:\(a\)|a)?\s*:\s*$/iu',
         '/^-{2,}\s*(Original Message|Pôvodná správa|Původní zpráva|Ursprüngliche Nachricht|Forwarded message|Preposlaná správa)\s*-{2,}/iu',
         '/^_{10,}\s*$/',
+        // Slovenské freemaily: „> ** Tue, 01 Dec 2026 10:21:01 +0000 - "Meno" <a@b.sk> **“.
+        // Ďalšie riadky citátu už „>“ mať nemusia, preto treba rezať od hlavičky.
+        '/^(?:>\s*)*\*\*\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{1,2} [A-Z][a-z]{2} \d{4} \d{1,2}:\d{2}(?::\d{2})? [+-]\d{4} - /',
     ];
 
     /** Hlavička citovanej správy z Outlooku: „From: …“ a hneď pod ním „Sent: …“. */
@@ -76,7 +82,7 @@ class ReplyExtractor
         }
 
         // „On Tue, 3 Oct 2026 Jan Novák <jan@x.sk>“ zalomené na dva riadky
-        if (preg_match('/^(On|Dňa|Dna|Dne|Am)\b/iu', $line)
+        if (preg_match('/^(On\b|Dňa\b|Dna\b|Dne\b|Am\b|(po|ut|út|st|št|čt|pi|pá|so|ne)\s+\d{1,2}\.)/iu', $line)
             && preg_match('/\b(wrote|napísal[a]?|napsal[a]?|schrieb)\b.*:?\s*$/iu', trim($next))
             && mb_strlen($line) < 200) {
             return true;

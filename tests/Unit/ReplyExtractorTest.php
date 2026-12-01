@@ -28,6 +28,34 @@ class ReplyExtractorTest extends TestCase
         $this->assertSame("Dobrý deň,\nposielam logo.", (new ReplyExtractor)->extract($text));
     }
 
+    public function test_gmail_slovensky_bez_slova_dna(): void
+    {
+        $text = "Ďakujeme za ponuku.\n\nut 24. 11. 2026 o 16:45 Obchod <obchod@x.sk> napísal(a):\n\n> pôvodný text";
+
+        $this->assertSame('Ďakujeme za ponuku.', (new ReplyExtractor)->extract($text));
+    }
+
+    public function test_gmail_slovensky_zalomena_hlavicka(): void
+    {
+        $text = "Ďakujeme.\n\nut 24. 11. 2026 o 16:45 Obchod Zástavy <obchod@x.sk>\nnapísal(a):\n\n> pôvodný text";
+
+        $this->assertSame('Ďakujeme.', (new ReplyExtractor)->extract($text));
+    }
+
+    public function test_veta_so_slovom_napisal_nie_je_citacia(): void
+    {
+        $text = "Kolega mi k tomu napísal:\nzoberieme päť kusov.";
+
+        $this->assertSame($text, (new ReplyExtractor)->extract($text));
+    }
+
+    public function test_freemail_s_hviezdickovou_hlavickou(): void
+    {
+        $text = "Dobrý deň, akú má cenu?\n\n\n\n> ** Tue, 01 Dec 2026 10:21:01 +0000 - \"Obchod\"\n<obchod@x.sk> **\n\n\n>\n\n> Dobrý deň,\nďakujem za objednávku.";
+
+        $this->assertSame('Dobrý deň, akú má cenu?', (new ReplyExtractor)->extract($text));
+    }
+
     public function test_outlook(): void
     {
         $text = "Ok, beriem.\n\nFrom: Obchod <obchod@x.sk>\nSent: Tuesday, October 15, 2026 10:00\nTo: Ján\nSubject: Objednávka";
