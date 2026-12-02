@@ -119,6 +119,11 @@ class AccountClient
      * projektu, iba sa na ňu naviaže. Preto NIKDY nevolaj vlastné
      * "create", inak si spravíš tri záznamy tej istej firmy.
      *
+     * Posielaj aj `external_ref` (tvoje ID záznamu), `requester_name`
+     * a `requester_email`. Keď firmu používa už niekto iný, odpoveď je 202
+     * a namiesto firmy príde `{request_id, status: pending|rejected,
+     * delivery: owner|operator, organization_id}` – väzbu vtedy NEUKLADAJ.
+     *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
@@ -129,6 +134,23 @@ class AccountClient
         $this->throwValidationErrors($response);
 
         return $response->throw()->json('data');
+    }
+
+    /**
+     * Stav žiadosti o napojenie (`pending`, `approved`, `rejected`).
+     * `organization_id` príde až po schválení. Zlyhanie vráti `null`.
+     *
+     * @return array{request_id: string, status: string, delivery: string, organization_id: ?string}|null
+     */
+    public function linkRequest(string $requestId): ?array
+    {
+        try {
+            return $this->request()->get("/api/v1/link-requests/{$requestId}")->throw()->json('data');
+        } catch (\Throwable $e) {
+            Log::warning('Account: stav ziadosti o napojenie sa nepodarilo nacitat', ['error' => $e->getMessage()]);
+
+            return null;
+        }
     }
 
     /**

@@ -20,6 +20,11 @@ return [
         'cannot_remove_last' => 'Posledního operátora nelze odebrat.',
     ],
 
+    'link_request' => [
+        'decided' => 'O žádosti je rozhodnuto.',
+        'already_decided' => 'O této žádosti už bylo rozhodnuto.',
+    ],
+
     'organization' => [
         'created' => 'Organizace byla vytvořena.',
         'created_verify' => 'Organizace byla vytvořena. Na e-mail pro faktury jsme poslali žádost o potvrzení.',

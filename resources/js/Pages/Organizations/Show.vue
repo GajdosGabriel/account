@@ -14,6 +14,7 @@ import { csrfHeaders } from '../../Composables/useCsrf';
 
 const props = defineProps({
     organization: { type: Object, required: true },
+    link_requests: { type: Array, default: () => [] },
     addresses: { type: Array, default: () => [] },
     contacts: { type: Array, default: () => [] },
     address_types: { type: Array, default: () => [] },
@@ -23,6 +24,12 @@ const props = defineProps({
     invoices: { type: Array, default: () => [] },
     billing_summary: { type: Object, default: () => ({ total: 0, outstanding_cents: 0, outstanding: '0,00 €' }) },
 });
+
+const decideLinkRequest = (id, decision) => router.post(
+    `/organizations/${props.organization.id}/link-requests/${id}`,
+    { decision },
+    { preserveScroll: true },
+);
 
 const verifying = ref(false);
 const overrideOpen = ref(false);
@@ -212,6 +219,26 @@ const featuresOf = (key) => props.products.find((p) => p.key === key)?.features 
     </PageHeader>
 
     <div class="space-y-6">
+        <CardSection v-if="link_requests.length" icon="user" tone="amber" :title="t('ui.link_request.pending_title')">
+            <ul class="space-y-3 text-sm">
+                <li v-for="item in link_requests" :key="item.id" class="flex flex-wrap items-center justify-between gap-3">
+                    <span>
+                        <strong class="text-slate-900">{{ item.requester_name || item.requester_email || '—' }}</strong>
+                        <template v-if="item.requester_name && item.requester_email"> ({{ item.requester_email }})</template>
+                        · {{ item.product }} · {{ item.created_at }}
+                    </span>
+                    <span v-if="organization.can.update" class="flex gap-2">
+                        <button type="button" class="btn-primary btn-sm" @click="decideLinkRequest(item.id, 'approve')">
+                            {{ t('ui.link_request.approve') }}
+                        </button>
+                        <button type="button" class="btn-secondary btn-sm" @click="decideLinkRequest(item.id, 'reject')">
+                            {{ t('ui.link_request.reject') }}
+                        </button>
+                    </span>
+                </li>
+            </ul>
+        </CardSection>
+
         <div class="grid gap-6 lg:grid-cols-3">
             <CardSection class="lg:col-span-2" icon="building" :title="t('ui.org.company')">
                 <div

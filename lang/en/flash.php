@@ -20,6 +20,11 @@ return [
         'cannot_remove_last' => 'The last operator cannot be removed.',
     ],
 
+    'link_request' => [
+        'decided' => 'The request has been decided.',
+        'already_decided' => 'This request has already been decided.',
+    ],
+
     'organization' => [
         'created' => 'The organization has been created.',
         'created_verify' => 'The organization has been created. We sent a confirmation request to the billing e-mail.',

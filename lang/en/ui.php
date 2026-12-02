@@ -37,6 +37,18 @@ return [
         ],
     ],
 
+    'link_request' => [
+        'title' => 'Access request for the organisation',
+        'product' => 'Application: :product',
+        'requester' => 'Requested by:',
+        'warning' => 'Once approved, they will see and be able to edit the billing details of the organisation.',
+        'approve' => 'Approve',
+        'reject' => 'Reject',
+        'approved' => 'The request has been approved. You can close this page.',
+        'rejected' => 'The request has been rejected. You can close this page.',
+        'pending_title' => 'Pending access requests',
+    ],
+
     'billing_email' => [
         'confirmed_title' => 'E-mail confirmed',
         'confirmed_heading' => 'The e-mail is confirmed',

@@ -7,6 +7,7 @@ use App\Http\Resources\OrganizationResource;
 use App\Models\AuditLog;
 use App\Models\Organization;
 use App\Services\Billing\BillingEmailVerifier;
+use App\Services\Linking\LinkRequestService;
 use App\Services\Registry\IcoLookupService;
 use App\Services\Registry\ViesValidator;
 use Illuminate\Http\JsonResponse;
@@ -16,7 +17,10 @@ use Illuminate\Support\Facades\DB;
 
 class OrganizationApiController extends ApiController
 {
-    public function __construct(private readonly BillingEmailVerifier $verifier) {}
+    public function __construct(
+        private readonly BillingEmailVerifier $verifier,
+        private readonly LinkRequestService $linking,
+    ) {}
 
     /** Zoznam firiem naviazaných na volajúci projekt. */
     public function index(Request $request): AnonymousResourceCollection
@@ -69,6 +73,20 @@ class OrganizationApiController extends ApiController
                 : null);
 
         if ($existing) {
+            // Cudziu firmu niektoré projekty nedostanú hneď: najprv musí
+            // súhlasiť. Dovtedy sa na nej nemení ani neprezrádza nič.
+            if ($this->linking->requiresApproval($existing, $product, $data['external_ref'] ?? null)) {
+                $linkRequest = $this->linking->open(
+                    $existing,
+                    $product,
+                    $data['external_ref'] ?? null,
+                    $data['requester_name'] ?? null,
+                    $data['requester_email'] ?? null,
+                );
+
+                return response()->json(['data' => LinkRequestApiController::present($linkRequest)], 202);
+            }
+
             if ($existing->trashed()) {
                 $existing->restore();
             }

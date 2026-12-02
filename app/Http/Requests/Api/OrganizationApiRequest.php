@@ -35,6 +35,9 @@ class OrganizationApiRequest extends FormRequest
             uniqueIco: $organization !== null,
         ) + [
             'external_ref' => ['nullable', 'string', 'max:120'],
+            // kto v projekte o napojenie žiada – do e-mailu majiteľovi firmy
+            'requester_name' => ['nullable', 'string', 'max:120'],
+            'requester_email' => ['nullable', 'email', 'max:255'],
         ];
     }
 
@@ -44,14 +47,15 @@ class OrganizationApiRequest extends FormRequest
     }
 
     /**
-     * Údaje na uloženie – bez `external_ref`, ktorý patrí do väzobnej tabuľky.
+     * Údaje na uloženie – bez `external_ref`, ktorý patrí do väzobnej tabuľky,
+     * a bez údajov o žiadateľovi.
      *
      * @return array<string, mixed>
      */
     public function organizationData(): array
     {
         return $this->withoutNullDefaults(
-            collect($this->validated())->except('external_ref')->all()
+            collect($this->validated())->except(['external_ref', 'requester_name', 'requester_email'])->all()
         );
     }
 }

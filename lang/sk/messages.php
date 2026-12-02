@@ -12,6 +12,10 @@ return [
         'no_product' => 'Token nie je priradený k produktu.',
     ],
 
+    'link_request' => [
+        'too_many' => 'Tejto organizácii dnes prišlo priveľa žiadostí o prístup. Skúste to zajtra.',
+    ],
+
     'organization' => [
         'not_linked' => 'Organizácia nie je naviazaná na tento projekt.',
         'linked' => 'Organizácia bola naviazaná na projekt.',

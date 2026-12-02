@@ -10,6 +10,10 @@ return [
         'no_product' => 'Das Token ist keinem Produkt zugeordnet.',
     ],
 
+    'link_request' => [
+        'too_many' => 'Für diese Organisation sind heute zu viele Zugriffsanfragen eingegangen. Versuchen Sie es morgen erneut.',
+    ],
+
     'organization' => [
         'not_linked' => 'Das Unternehmen ist mit diesem Projekt nicht verknüpft.',
         'linked' => 'Das Unternehmen wurde mit dem Projekt verknüpft.',

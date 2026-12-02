@@ -37,6 +37,18 @@ return [
         ],
     ],
 
+    'link_request' => [
+        'title' => 'Žádost o přístup k organizaci',
+        'product' => 'Aplikace: :product',
+        'requester' => 'Žadatel:',
+        'warning' => 'Po schválení uvidí a bude moci upravovat fakturační údaje organizace.',
+        'approve' => 'Schválit',
+        'reject' => 'Zamítnout',
+        'approved' => 'Žádost je schválena. Stránku můžete zavřít.',
+        'rejected' => 'Žádost je zamítnuta. Stránku můžete zavřít.',
+        'pending_title' => 'Čekající žádosti o přístup',
+    ],
+
     'billing_email' => [
         'confirmed_title' => 'E-mail potvrzen',
         'confirmed_heading' => 'E-mail je potvrzen',

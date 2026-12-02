@@ -11,6 +11,7 @@ use App\Http\Resources\InvoiceResource;
 use App\Models\AuditLog;
 use App\Models\EntitlementOverride;
 use App\Models\Invoice;
+use App\Models\LinkRequest;
 use App\Models\Organization;
 use App\Models\Plan;
 use App\Models\Product;
@@ -107,6 +108,18 @@ class OrganizationController extends Controller
         $products = Product::with(['plans', 'features'])->get();
 
         return Inertia::render('Organizations/Show', [
+            'link_requests' => $organization->linkRequests()
+                ->where('status', LinkRequest::PENDING)
+                ->with('product')
+                ->latest('id')
+                ->get()
+                ->map(fn (LinkRequest $r) => [
+                    'id' => $r->uuid,
+                    'product' => $r->product->name,
+                    'requester_name' => $r->requester_name,
+                    'requester_email' => $r->requester_email,
+                    'created_at' => $r->created_at->format('j. n. Y H:i'),
+                ]),
             'organization' => [
                 'id' => $organization->uuid,
                 'name' => $organization->name,

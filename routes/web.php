@@ -8,6 +8,7 @@ use App\Http\Controllers\DeveloperController;
 use App\Http\Controllers\InboxController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\InvoiceSettingsController;
+use App\Http\Controllers\LinkRequestController;
 use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\MailboxController;
 use App\Http\Controllers\MailingContactController;
@@ -47,6 +48,15 @@ Route::get('organizations/{organization}/billing-email/verify', [OrganizationCon
     ->middleware(['signed', 'throttle:10,1'])
     ->withTrashed()
     ->name('organizations.billing-email.verify');
+
+// Rozhodnutie o žiadosti o prístup k firme. Klikne naň majiteľ firmy z e-mailu,
+// autentizáciu rieši podpis. GET len ukáže stránku, rozhoduje až POST.
+Route::middleware(['signed', 'throttle:20,1'])->group(function () {
+    Route::get('link-requests/{linkRequest}', [LinkRequestController::class, 'review'])
+        ->name('link-requests.review');
+    Route::post('link-requests/{linkRequest}', [LinkRequestController::class, 'answer'])
+        ->name('link-requests.answer');
+});
 
 // Príloha správy. Odkaz dostane aj projekt vo webhooku, preto podpis
 // namiesto prihlásenia – platí len pár dní.
@@ -106,6 +116,9 @@ Route::middleware('auth')->group(function () {
         ->name('organizations.subscription.cancel');
     Route::post('organizations/{organization}/{product}/activate', [OrganizationController::class, 'activateSubscription'])
         ->name('organizations.subscription.activate');
+    Route::post('organizations/{organization}/link-requests/{linkRequest}', [LinkRequestController::class, 'decide'])
+        ->name('organizations.link-requests.decide');
+
     // Ďalšie adresy a kontaktné osoby
     Route::post('organizations/{organization}/addresses', [OrganizationAddressController::class, 'store'])
         ->name('organizations.addresses.store');

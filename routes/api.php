@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\EntitlementApiController;
+use App\Http\Controllers\Api\LinkRequestApiController;
 use App\Http\Controllers\Api\MailingApiController;
 use App\Http\Controllers\Api\MessageApiController;
 use App\Http\Controllers\Api\OrganizationApiController;
@@ -28,6 +29,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::get('organizations', [OrganizationApiController::class, 'index']);
         Route::get('organizations/{organization}', [OrganizationApiController::class, 'show']);
         Route::post('organizations/lookup', [OrganizationApiController::class, 'lookup']);
+        Route::get('link-requests/{linkRequest}', [LinkRequestApiController::class, 'show']);
     });
 
     Route::middleware('service:organizations:write')->group(function () {

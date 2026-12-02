@@ -20,6 +20,11 @@ return [
         'cannot_remove_last' => 'Posledného operátora nemožno odobrať.',
     ],
 
+    'link_request' => [
+        'decided' => 'O žiadosti je rozhodnuté.',
+        'already_decided' => 'O tejto žiadosti už bolo rozhodnuté.',
+    ],
+
     'organization' => [
         'created' => 'Organizácia bola vytvorená.',
         'created_verify' => 'Organizácia bola vytvorená. Na e-mail pre faktúry sme poslali žiadosť o potvrdenie.',

@@ -10,6 +10,10 @@ return [
         'no_product' => 'The token is not assigned to a product.',
     ],
 
+    'link_request' => [
+        'too_many' => 'This organisation has received too many access requests today. Please try again tomorrow.',
+    ],
+
     'organization' => [
         'not_linked' => 'The organization is not linked to this project.',
         'linked' => 'The organization has been linked to the project.',

@@ -37,6 +37,18 @@ return [
         ],
     ],
 
+    'link_request' => [
+        'title' => 'Zugriffsanfrage für die Organisation',
+        'product' => 'Anwendung: :product',
+        'requester' => 'Angefragt von:',
+        'warning' => 'Nach der Freigabe kann die Person die Rechnungsdaten der Organisation sehen und ändern.',
+        'approve' => 'Freigeben',
+        'reject' => 'Ablehnen',
+        'approved' => 'Die Anfrage wurde freigegeben. Sie können die Seite schließen.',
+        'rejected' => 'Die Anfrage wurde abgelehnt. Sie können die Seite schließen.',
+        'pending_title' => 'Offene Zugriffsanfragen',
+    ],
+
     'billing_email' => [
         'confirmed_title' => 'E-Mail bestätigt',
         'confirmed_heading' => 'Die E-Mail ist bestätigt',

@@ -10,6 +10,10 @@ return [
         'no_product' => 'Token není přiřazen k produktu.',
     ],
 
+    'link_request' => [
+        'too_many' => 'Této organizaci dnes přišlo příliš mnoho žádostí o přístup. Zkuste to zítra.',
+    ],
+
     'organization' => [
         'not_linked' => 'Organizace není navázána na tento projekt.',
         'linked' => 'Organizace byla navázána na projekt.',

@@ -95,6 +95,12 @@ class Organization extends Model
             ->withTimestamps();
     }
 
+    /** @return HasMany<LinkRequest, $this> */
+    public function linkRequests(): HasMany
+    {
+        return $this->hasMany(LinkRequest::class);
+    }
+
     /** @return HasMany<Subscription, $this> */
     public function subscriptions(): HasMany
     {
@@ -307,9 +313,16 @@ class Organization extends Model
 
     public function linkTo(Product $product, ?string $externalRef = null): void
     {
-        $this->products()->syncWithoutDetaching([
-            $product->id => ['external_ref' => $externalRef, 'linked_at' => now()],
-        ]);
+        // Naviazanie bez `external_ref` (zmena plánu v back-office) nesmie
+        // zmazať ten, ktorý poslal projekt – bez neho by schvaľovanie
+        // napojenia pustilo ktorýkoľvek záznam projektu.
+        $pivot = ['linked_at' => now()];
+
+        if ($externalRef !== null) {
+            $pivot['external_ref'] = $externalRef;
+        }
+
+        $this->products()->syncWithoutDetaching([$product->id => $pivot]);
     }
 
     /** @param Builder<Organization> $query */

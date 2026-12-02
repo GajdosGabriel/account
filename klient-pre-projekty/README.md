@@ -51,6 +51,72 @@ Route::post('/webhooks/account', AccountWebhookController::class)
     ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class]);
 ```
 
+## Napojenie na firmu, ktorú už používa niekto iný
+
+`POST /api/v1/organizations` firmu podľa IČO najprv hľadá. Pri projektoch
+v `LINK_APPROVAL_PRODUCTS` ju cudzí záujemca nedostane hneď: odpoveď je **202**
+`{data: {request_id, status: pending|rejected, delivery: owner|operator, organization_id: null}}`.
+`owner` znamená e-mail na fakturačnú adresu firmy, `operator` rozhodnutie v back-office.
+
+Projekt musí:
+
+1. pri zakladaní poslať `external_ref` (ID záznamu v projekte), `requester_name` a `requester_email`,
+2. pri odpovedi s `request_id` **neukladať väzbu**, ale číslo žiadosti a stav
+   (`account_request_uuid`, `account_link_status`, `account_request_delivery`),
+3. ukázať používateľovi, že žiadosť čaká na potvrdenie (alebo bola zamietnutá),
+4. kým je žiadosť nevybavená, nevolať `POST` bez IČO (založil by druhú, prázdnu firmu),
+5. pri otvorení detailu sa spýtať `AccountClient::linkRequest()` a po `approved`
+   uložiť `organization_id` ako väzbu. Over, že ju už nedrží iný záznam projektu.
+
+Hotové vzory: `OrganizationSync` v samospráve, Evente a Anonymizéri.
+
+### Kedy pridať projekt do `LINK_APPROVAL_PRODUCTS`
+
+Predvolene je tam len `samosprava`. Ďalší projekt pridaj **až potom**, v tomto poradí:
+
+1. Nasadený je Account so schvaľovaním (migrácia `link_requests`).
+2. Nasadený je klient projektu vrátane jeho migrácie aj buildu frontendu.
+   Starý klient by odpoveď 202 považoval za úspech a ticho by ostal bez väzby.
+3. Skontrolované sú `external_ref` existujúcich väzieb (nižšie).
+4. V `.env` Accountu nastav napr. `LINK_APPROVAL_PRODUCTS=samosprava,event,anonymizer`
+   a obnov cache konfigurácie (`php artisan config:cache`).
+
+Kým projekt v zozname nie je, ktokoľvek, kto v ňom zadá cudzie IČO, sa dostane
+k fakturačným údajom tej firmy.
+
+### Kontrola `external_ref`
+
+`external_ref` musí byť ID toho záznamu v projekte, ktorý firmu naozaj drží.
+Iný `external_ref` už napojeného projektu vyžaduje nové schválenie, **prázdny
+neschvaľuje nič** – firmu potom dostane každý záznam projektu bez súhlasu.
+
+```sql
+-- v databáze projektu
+SELECT account_uuid, id FROM organizations WHERE account_uuid IS NOT NULL;
+
+-- v databáze Accountu
+SELECT o.uuid, p.`key`, op.external_ref
+FROM organization_product op
+JOIN organizations o ON o.id = op.organization_id
+JOIN products p ON p.id = op.product_id
+WHERE p.`key` IN ('samosprava', 'event', 'anonymizer')
+ORDER BY p.`key`, o.uuid;
+```
+
+Riadky spáruj podľa uuid. Kde `external_ref` chýba alebo nesedí s `id` z projektu,
+oprav ho:
+
+```sql
+UPDATE organization_product op
+JOIN organizations o ON o.id = op.organization_id
+JOIN products p ON p.id = op.product_id
+SET op.external_ref = '<id z projektu>'
+WHERE o.uuid = '<account_uuid>' AND p.`key` = '<projekt>';
+```
+
+Väzba v Accounte, ktorej v projekte nezodpovedá žiadny záznam, je podozrivá:
+over, kto ju vytvoril (audit log `organization.linked`), a prípadne ju odviaž.
+
 ## Vynucovanie limitov
 
 Limit vynucuje projekt – iba on vidí svoje dáta. Account povie, aký limit platí.
