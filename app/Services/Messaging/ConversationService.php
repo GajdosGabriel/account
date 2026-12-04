@@ -135,7 +135,22 @@ class ConversationService
             // Odpoveďou na nepriradený mail si ho projekt priradí k svojej
             // veci (objednávka z e-mailu) – ďalšie odpovede klienta už dostane.
             if ($conversation && ! $conversation->isAssigned()) {
-                $conversation->forceFill(['ref_type' => (string) $ref['type'], 'ref_id' => (string) $ref['id']]);
+                // Ak s kontaktom už vlákno k tej veci je (potvrdenie objednávky
+                // odišlo skôr než priradenie), druhé vzniknúť nemôže – nepriradené
+                // sa doň zlúči. Staré správy sa projektu neposielajú, rovnako
+                // ako pri priradení bez zlúčenia.
+                $existing = Conversation::query()
+                    ->where('product_id', $product->id)
+                    ->where('ref_type', (string) $ref['type'])
+                    ->where('ref_id', (string) $ref['id'])
+                    ->where('contact_email', $conversation->contact_email)
+                    ->first();
+
+                if ($existing) {
+                    $conversation = $this->mergeInto($conversation, $existing, notify: false);
+                } else {
+                    $conversation->forceFill(['ref_type' => (string) $ref['type'], 'ref_id' => (string) $ref['id']]);
+                }
             }
         }
 
@@ -294,8 +309,10 @@ class ConversationService
      * Projekt potom dostane prijaté správy ako `message.received`.
      * Presúvajú sa aj odpovede operátora – na všeobecnú správu sa dá
      * odpovedať ešte pred priradením.
+     *
+     * @param  bool  $notify  poslať projektu prijaté správy dodatočne
      */
-    public function mergeInto(Conversation $source, Conversation $target): Conversation
+    public function mergeInto(Conversation $source, Conversation $target, bool $notify = true): Conversation
     {
         abort_if($source->is($target), 422);
         abort_unless($source->product_id === $target->product_id, 422);
@@ -314,6 +331,10 @@ class ConversationService
         });
 
         $target->refresh();
+
+        if (! $notify) {
+            return $target;
+        }
 
         $target->messages()
             ->where('direction', ConversationMessage::IN)

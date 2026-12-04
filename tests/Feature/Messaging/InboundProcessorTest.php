@@ -211,6 +211,36 @@ class InboundProcessorTest extends TestCase
         $this->assertSame(1, WebhookDelivery::where('event', 'message.received')->count());
     }
 
+    public function test_odpoved_na_nepriradeny_mail_k_veci_s_vlaknom_ich_zluci(): void
+    {
+        $existing = $this->sendOrderMessage('1', 'jan@firma.test')->conversation;
+        $this->sendOrderMessage('2', 'jan@firma.test');
+
+        $this->process($this->reply(from: 'jan@firma.test', body: 'Posielam podklady.'));
+        $general = Conversation::unassigned()->sole();
+        $original = $general->messages()->sole();
+
+        $data = [
+            'to' => 'jan@firma.test',
+            'subject' => 'Objednávku pripravujeme',
+            'html' => '<p>Pripravujeme</p>',
+            'ref' => ['type' => $existing->ref_type, 'id' => $existing->ref_id],
+            'conversation' => $general->uuid,
+        ];
+
+        $sent = app(ConversationService::class)->sendFromProject($this->product, $data);
+
+        $this->assertSame($existing->id, $sent->conversation_id);
+        $this->assertSame($existing->id, $original->fresh()->conversation_id);
+        $this->assertNull(Conversation::find($general->id));
+        $this->assertSame(0, WebhookDelivery::where('event', 'message.received')->count());
+
+        // Projekt posiela staré `conversation` aj nabudúce – mail ide do toho istého vlákna.
+        $next = app(ConversationService::class)->sendFromProject($this->product, $data);
+
+        $this->assertSame($existing->id, $next->conversation_id);
+    }
+
     public function test_priradenie_nepriradenej_spravy_posle_webhook_dodatocne(): void
     {
         $this->sendOrderMessage('1', 'jan@firma.test');
