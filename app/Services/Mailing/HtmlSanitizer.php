@@ -101,9 +101,17 @@ class HtmlSanitizer
 
             self::clean($child);
 
-            if (! in_array(strtolower($child->tagName), self::ALLOWED_TAGS, true)) {
+            $tag = strtolower($child->tagName);
+
+            if (in_array($tag, ['script', 'style'], true)) {
+                $child->parentNode->removeChild($child);
+
+                continue;
+            }
+
+            if (! in_array($tag, self::ALLOWED_TAGS, true)) {
                 // Editor (contenteditable) píše riadky ako <div>; bez zalomenia by sa zlepili („S pozdravomGabriel“).
-                if (in_array(strtolower($child->tagName), self::LINE_TAGS, true) && self::endsInline($child->previousSibling)) {
+                if (in_array($tag, self::LINE_TAGS, true) && self::endsInline($child->previousSibling)) {
                     $child->parentNode->insertBefore($child->ownerDocument->createElement('br'), $child);
                 }
 

@@ -523,6 +523,7 @@ class OrganizationController extends Controller
 
     public function destroyOverride(Organization $organization, EntitlementOverride $override): RedirectResponse
     {
+        abort_unless($override->organization_id === $organization->id, 404);
         $this->authorize('delete', $override);
 
         $product = $override->product;
@@ -535,6 +536,7 @@ class OrganizationController extends Controller
 
     public function restoreOverride(Organization $organization, EntitlementOverride $override): RedirectResponse
     {
+        abort_unless($override->organization_id === $organization->id, 404);
         $this->authorize('restore', $override);
 
         $override->restore();
@@ -546,6 +548,7 @@ class OrganizationController extends Controller
 
     public function forceDeleteOverride(Organization $organization, EntitlementOverride $override): RedirectResponse
     {
+        abort_unless($override->organization_id === $organization->id, 404);
         $this->authorize('forceDelete', $override);
 
         $product = $override->product;

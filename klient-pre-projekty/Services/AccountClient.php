@@ -83,6 +83,7 @@ class AccountClient
                 ->json('data');
 
             Cache::put($key, $data, config('account.cache.organization_ttl'));
+            Cache::put("account:org:stale:{$organizationUuid}", $data, config('account.cache.stale_ttl'));
 
             return $data;
         } catch (\Throwable $e) {

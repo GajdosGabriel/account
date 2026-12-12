@@ -41,4 +41,11 @@ class HtmlSanitizerTest extends TestCase
     {
         $this->assertSame('<p>Text</p>', HtmlSanitizer::sanitize('<p style="position: absolute; behavior: expression(alert(1))">Text</p>'));
     }
+
+    public function test_removes_script_and_style_tags_with_content(): void
+    {
+        $html = '<p>Ahoj</p><script>alert(1)</script><style>body{display:none}</style><p>Svet</p>';
+
+        $this->assertSame('<p>Ahoj</p><p>Svet</p>', HtmlSanitizer::sanitize($html));
+    }
 }

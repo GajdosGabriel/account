@@ -204,6 +204,7 @@ class ProductController extends Controller
 
     public function updateFeature(Request $request, Product $product, ProductFeature $feature): RedirectResponse
     {
+        abort_unless($feature->product_id === $product->id, 404);
         $this->authorize('update', $feature);
 
         $data = $this->validateFeature($request, $product, $feature);
@@ -217,6 +218,7 @@ class ProductController extends Controller
 
     public function destroyFeature(Product $product, ProductFeature $feature): RedirectResponse
     {
+        abort_unless($feature->product_id === $product->id, 404);
         $this->authorize('delete', $feature);
 
         $feature->delete();
@@ -228,6 +230,7 @@ class ProductController extends Controller
 
     public function restoreFeature(Product $product, ProductFeature $feature): RedirectResponse
     {
+        abort_unless($feature->product_id === $product->id, 404);
         $this->authorize('restore', $feature);
 
         $feature->restore();
@@ -239,6 +242,7 @@ class ProductController extends Controller
 
     public function forceDeleteFeature(Product $product, ProductFeature $feature): RedirectResponse
     {
+        abort_unless($feature->product_id === $product->id, 404);
         $this->authorize('forceDelete', $feature);
 
         $feature->forceDelete();
@@ -265,6 +269,7 @@ class ProductController extends Controller
 
     public function updatePlan(Request $request, Product $product, Plan $plan): RedirectResponse
     {
+        abort_unless($plan->product_id === $product->id, 404);
         $this->authorize('update', $plan);
 
         $data = $this->validatePlan($request, $product, $plan);
@@ -278,6 +283,8 @@ class ProductController extends Controller
 
     public function destroyPlan(Product $product, Plan $plan): RedirectResponse
     {
+        abort_unless($plan->product_id === $product->id, 404);
+
         if ($plan->subscriptions()->exists()) {
             return back()->with('error', __('flash.product.plan_in_use'));
         }
@@ -291,6 +298,7 @@ class ProductController extends Controller
 
     public function restorePlan(Product $product, Plan $plan): RedirectResponse
     {
+        abort_unless($plan->product_id === $product->id, 404);
         $this->authorize('restore', $plan);
 
         $plan->restore();
@@ -300,6 +308,7 @@ class ProductController extends Controller
 
     public function forceDeletePlan(Product $product, Plan $plan): RedirectResponse
     {
+        abort_unless($plan->product_id === $product->id, 404);
         $this->authorize('forceDelete', $plan);
 
         $plan->forceDelete();

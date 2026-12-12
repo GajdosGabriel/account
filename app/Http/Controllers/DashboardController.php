@@ -33,6 +33,8 @@ class DashboardController extends Controller
             ->value('total') ?? 0;
 
         $attention = Subscription::with(['organization', 'product', 'plan'])
+            ->whereHas('organization')
+            ->whereHas('product')
             ->whereIn('status', [
                 SubscriptionStatus::PastDue->value,
                 SubscriptionStatus::Suspended->value,
@@ -41,9 +43,9 @@ class DashboardController extends Controller
             ->limit(10)
             ->get()
             ->map(fn (Subscription $s) => [
-                'organization' => $s->organization->name,
-                'organization_id' => $s->organization->uuid,
-                'product' => $s->product->name,
+                'organization' => $s->organization?->name,
+                'organization_id' => $s->organization?->uuid,
+                'product' => $s->product?->name,
                 'status' => $s->status->value,
                 'status_label' => $s->status->label(),
                 'deadline' => ($s->grace_ends_at ?? $s->suspended_until)?->toDateString(),
