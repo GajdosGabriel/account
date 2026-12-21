@@ -6,6 +6,7 @@ use App\Models\Mailbox;
 use App\Services\Messaging\InboundProcessor;
 use App\Services\Messaging\MailboxReader;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -35,15 +36,29 @@ class FetchMailboxes extends Command
         $failed = false;
 
         foreach ($mailboxes as $mailbox) {
+            $alertKey = "messaging.fetch_alerted.{$mailbox->id}";
+
             try {
                 $this->fetch($mailbox, $reader, $processor);
+                Cache::forget($alertKey);
             } catch (\Throwable $e) {
+                $error = mb_substr(trim($e->getMessage()), 0, 2000);
+                $previousError = $mailbox->imap_error;
+                $isConsecutive = $previousError !== null;
+
+                $mailbox->forceFill(['imap_checked_at' => now(), 'imap_error' => $error])->save();
+
                 // Ojedinelý výpadok poskytovateľa sa o dve minúty napraví sám – chybou
-                // príkazu (ERROR v logu) je až zlyhanie dvakrát po sebe.
-                $failed = $failed || $mailbox->imap_error !== null;
-                $mailbox->forceFill(['imap_checked_at' => now(), 'imap_error' => mb_substr($e->getMessage(), 0, 2000)])->save();
-                Log::warning('messaging.fetch_failed', ['mailbox' => $mailbox->id, 'error' => $e->getMessage()]);
-                $this->error("{$mailbox->from_address}: {$e->getMessage()}");
+                // príkazu (ERROR v logu) je až opakované zlyhanie. Rovnakú chybu navyše
+                // neopakujeme do logu každé 2 minúty, ale najviac raz za hodinu.
+                $shouldLog = $previousError !== $error || Cache::add($alertKey, true, now()->addHour());
+
+                if ($shouldLog) {
+                    $failed = $failed || $isConsecutive;
+                    Log::warning('messaging.fetch_failed', ['mailbox' => $mailbox->id, 'error' => $error]);
+                }
+
+                $this->error("{$mailbox->from_address}: {$error}");
             }
         }
 

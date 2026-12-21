@@ -454,25 +454,39 @@ class InboundProcessorTest extends TestCase
 
     public function test_prikaz_fetch_zlyha_az_pri_opakovanom_vypadku_schranky(): void
     {
-        $this->app->instance(MailboxReader::class, new class implements MailboxReader
+        $error = "connection failed\r\n ";
+
+        $this->app->instance(MailboxReader::class, new class($error) implements MailboxReader
         {
+            public function __construct(public string $error) {}
+
             public function fetch(Mailbox $mailbox, int $afterUid, int $limit): iterable
             {
-                throw new \RuntimeException('connection failed');
+                throw new \RuntimeException($this->error);
             }
 
             public function latestUid(Mailbox $mailbox): int
             {
-                throw new \RuntimeException('connection failed');
+                throw new \RuntimeException($this->error);
             }
 
             public function test(Mailbox $mailbox): void {}
         });
 
+        // Prvý výpadok: len varovanie v databáze, orezané biele znaky.
         $this->artisan('messaging:fetch')->assertSuccessful();
         $this->assertSame('connection failed', $this->mailbox->fresh()->imap_error);
 
+        // Druhý po sebe: príkaz zlyhá a zaloguje chybu.
         $this->artisan('messaging:fetch')->assertFailed();
+
+        // Tretí s rovnakou chybou do hodiny: nezaplavuje logy.
+        $this->artisan('messaging:fetch')->assertSuccessful();
+
+        // Iná chyba sa hlási hneď.
+        $this->app->make(MailboxReader::class)->error = 'AUTHENTICATIONFAILED';
+        $this->artisan('messaging:fetch')->assertFailed();
+        $this->assertSame('AUTHENTICATIONFAILED', $this->mailbox->fresh()->imap_error);
     }
 
     public function test_odpoved_operatora_z_inboxu_ide_do_vlakna(): void

@@ -92,9 +92,12 @@ class MailboxController extends Controller
         if ($mailbox->readsInbound()) {
             try {
                 $reader->test($mailbox);
+                if ($mailbox->imap_error !== null) {
+                    $mailbox->forceFill(['imap_error' => null, 'imap_checked_at' => now()])->save();
+                }
                 $results[] = __('messaging.mailboxes.test_imap_ok');
             } catch (\Throwable $e) {
-                return back()->with('error', __('messaging.mailboxes.test_imap_failed', ['error' => $e->getMessage()]));
+                return back()->with('error', __('messaging.mailboxes.test_imap_failed', ['error' => trim($e->getMessage())]));
             }
         }
 
@@ -155,6 +158,11 @@ class MailboxController extends Controller
         // Zmena IMAP účtu alebo priečinka = iné UID, začíname odznova.
         if ($mailbox->isDirty(['imap_host', 'imap_username', 'imap_folder'])) {
             $mailbox->imap_last_uid = null;
+        }
+
+        // Nové prihlasovacie údaje rušia starú chybu pripojenia.
+        if ($mailbox->isDirty(['imap_host', 'imap_username', 'imap_password', 'imap_folder'])) {
+            $mailbox->imap_error = null;
         }
 
         return $mailbox;
