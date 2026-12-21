@@ -334,7 +334,7 @@ class InvoiceController extends Controller
         return $this->guard(function () use ($invoice) {
             $issued = $this->invoices->issue($invoice);
 
-            return back()->with('success', "Doklad bol vystavený pod číslom {$issued->number}.");
+            return back()->with('success', __('flash.invoice.issued', ['number' => $issued->number]));
         });
     }
 
@@ -350,7 +350,7 @@ class InvoiceController extends Controller
         return $this->guard(function () use ($invoice, $data) {
             $sent = $this->mailer->send($invoice, $data['email'] ?? null, $data['message'] ?? null);
 
-            return back()->with('success', "Doklad bol odoslaný na {$sent->sent_to}.");
+            return back()->with('success', __('flash.invoice.sent', ['email' => $sent->sent_to]));
         });
     }
 

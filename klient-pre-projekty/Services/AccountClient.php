@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Support\Entitlements;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -400,7 +401,7 @@ class AccountClient
             ->baseUrl(config('account.url'));
     }
 
-    protected function throwValidationErrors(\Illuminate\Http\Client\Response $response): void
+    protected function throwValidationErrors(Response $response): void
     {
         if ($response->status() === 422) {
             throw ValidationException::withMessages($response->json('errors', []));

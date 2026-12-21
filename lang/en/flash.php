@@ -64,6 +64,8 @@ return [
         'item_added' => 'The item has been added.',
         'item_updated' => 'The item has been updated.',
         'item_removed' => 'The item has been removed.',
+        'issued' => 'The document has been issued under number :number.',
+        'sent' => 'The document has been sent to :email.',
         'reminder_sent' => 'The reminder has been sent.',
         'payment_recorded' => 'The payment has been recorded.',
         'cancelled' => 'The document has been cancelled.',

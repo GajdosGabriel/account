@@ -64,6 +64,8 @@ return [
         'item_added' => 'Položka byla přidána.',
         'item_updated' => 'Položka byla upravena.',
         'item_removed' => 'Položka byla odstraněna.',
+        'issued' => 'Doklad byl vystaven pod číslem :number.',
+        'sent' => 'Doklad byl odeslán na :email.',
         'reminder_sent' => 'Upomínka byla odeslána.',
         'payment_recorded' => 'Úhrada byla zaznamenána.',
         'cancelled' => 'Doklad byl stornován.',

@@ -64,6 +64,8 @@ return [
         'item_added' => 'Die Position wurde hinzugefügt.',
         'item_updated' => 'Die Position wurde geändert.',
         'item_removed' => 'Die Position wurde entfernt.',
+        'issued' => 'Der Beleg wurde unter der Nummer :number ausgestellt.',
+        'sent' => 'Der Beleg wurde an :email gesendet.',
         'reminder_sent' => 'Die Mahnung wurde gesendet.',
         'payment_recorded' => 'Die Zahlung wurde erfasst.',
         'cancelled' => 'Der Beleg wurde storniert.',
