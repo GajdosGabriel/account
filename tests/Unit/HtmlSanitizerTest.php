@@ -48,4 +48,18 @@ class HtmlSanitizerTest extends TestCase
 
         $this->assertSame('<p>Ahoj</p><p>Svet</p>', HtmlSanitizer::sanitize($html));
     }
+
+    public function test_drops_protocol_relative_and_javascript_hrefs(): void
+    {
+        $html = '<a href="//evil.test/phish">A</a><a href="/\evil.test">B</a><a href="javascript:alert(1)">C</a><a href="/lokalna">D</a><a href="https://ok.test">E</a>';
+
+        $this->assertSame(
+            '<a rel="noopener nofollow" target="_blank">A</a>'
+            .'<a rel="noopener nofollow" target="_blank">B</a>'
+            .'<a rel="noopener nofollow" target="_blank">C</a>'
+            .'<a href="/lokalna" rel="noopener nofollow" target="_blank">D</a>'
+            .'<a href="https://ok.test" rel="noopener nofollow" target="_blank">E</a>',
+            HtmlSanitizer::sanitize($html)
+        );
+    }
 }

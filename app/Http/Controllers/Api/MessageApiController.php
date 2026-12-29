@@ -38,7 +38,7 @@ class MessageApiController extends ApiController
             'ref.type' => ['required', 'string', 'max:60', 'regex:/^[a-z0-9_.\-]+$/i'],
             'ref.id' => ['required', 'max:120'],
             'ref.label' => ['required', 'string', 'max:255'],
-            'ref.url' => ['nullable', 'url', 'max:500'],
+            'ref.url' => ['nullable', 'url:http,https', 'max:500'],
             'kind' => ['nullable', 'string', 'max:60'],
             'organization_id' => ['nullable', 'uuid'],
             'mailbox' => ['nullable', 'email', 'max:255'],
@@ -129,6 +129,7 @@ class MessageApiController extends ApiController
             'data' => [
                 ...MessagingWebhooks::conversation($conversation),
                 'messages' => $conversation->messages
+                    ->reject->isNote()
                     ->map(fn (ConversationMessage $m) => MessagingWebhooks::message($m))
                     ->values(),
             ],

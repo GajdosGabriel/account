@@ -19,6 +19,7 @@ class RetryWebhookDeliveries extends Command
         WebhookDelivery::query()
             ->whereNull('delivered_at')
             ->whereNull('failed_at')
+            ->where('attempts', '>', 0)
             ->whereNotNull('next_attempt_at')
             ->where('next_attempt_at', '<=', now())
             ->each(function (WebhookDelivery $delivery) use (&$count) {

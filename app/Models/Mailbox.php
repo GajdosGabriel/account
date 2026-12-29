@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Mailbox extends Model
 {
     protected $fillable = [
-        'product_id', 'name', 'from_address', 'from_name',
+        'product_id', 'name', 'from_address', 'from_name', 'signature',
         'smtp_host', 'smtp_port', 'smtp_encryption', 'smtp_username', 'smtp_password',
         'imap_host', 'imap_port', 'imap_encryption', 'imap_username', 'imap_password', 'imap_folder',
         'is_default', 'is_active',
@@ -53,9 +53,14 @@ class Mailbox extends Model
         $query->where('is_active', true);
     }
 
+    public function hasImap(): bool
+    {
+        return filled($this->imap_host) && filled($this->imap_username);
+    }
+
     public function readsInbound(): bool
     {
-        return $this->is_active && filled($this->imap_host) && filled($this->imap_username);
+        return $this->is_active && $this->hasImap();
     }
 
     public function hasOwnSmtp(): bool

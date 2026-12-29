@@ -167,21 +167,25 @@ class InboundProcessor
     }
 
     /**
-     * Upozornenie e-mailom prvému používateľovi (správcovi Accountu).
-     * Zlyhanie odoslania nesmie zastaviť sťahovanie pošty – len sa zaloguje.
+     * Upozornenie e-mailom operátorom podľa ich nastavení upozornení.
+     * Zlyhanie jedného odoslania nesmie zastaviť ostatných ani sťahovanie pošty.
      */
     private function notifyAdmin(ConversationMessage $message): void
     {
-        $admin = User::query()->orderBy('id')->first();
+        $conversation = $message->conversation->loadMissing('product');
+        $users = User::query()->orderBy('id')->get();
+        $first = $users->first();
 
-        if (! $admin || blank($admin->email)) {
-            return;
-        }
+        foreach ($users as $user) {
+            if (blank($user->email) || ! $user->wantsInboxNotification($conversation, $first !== null && $user->is($first))) {
+                continue;
+            }
 
-        try {
-            Mail::to($admin->email)->send(new InboxMessageNotificationMail($message));
-        } catch (Throwable $e) {
-            report($e);
+            try {
+                Mail::to($user->email)->send(new InboxMessageNotificationMail($message));
+            } catch (Throwable $e) {
+                report($e);
+            }
         }
     }
 
@@ -322,6 +326,8 @@ class InboundProcessor
             ->where('product_id', $mailbox->product_id)
             ->whereNull('ref_type')
             ->where('contact_email', $email)
+            ->where('status', '!=', ConversationStatus::Closed->value)
+            ->latest('id')
             ->first();
 
         return $conversation ?? Conversation::create([

@@ -202,7 +202,7 @@ class DeveloperController extends Controller
 
         $client->delete();
 
-        return back()->with('success', __('actions.flash.deleted'));
+        return back()->with('success', __('actions.flash.force_deleted'));
     }
 
     /* ---------------------------------------------------------------
@@ -258,6 +258,6 @@ class DeveloperController extends Controller
 
         $endpoint->delete();
 
-        return back()->with('success', __('actions.flash.deleted'));
+        return back()->with('success', __('actions.flash.force_deleted'));
     }
 }

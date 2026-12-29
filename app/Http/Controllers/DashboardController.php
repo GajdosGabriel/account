@@ -21,12 +21,16 @@ class DashboardController extends Controller
         $products = Product::withCount('organizations')->get();
 
         $byStatus = Subscription::query()
+            ->whereHas('organization')
+            ->whereHas('product')
             ->selectRaw('status, count(*) as total')
             ->groupBy('status')
             ->pluck('total', 'status');
 
         // Mesačný opakovaný príjem z aktívnych predplatných
         $mrrCents = Subscription::query()
+            ->whereHas('organization')
+            ->whereHas('product')
             ->whereIn('status', [SubscriptionStatus::Active->value, SubscriptionStatus::PastDue->value])
             ->join('plans', 'plans.id', '=', 'subscriptions.plan_id')
             ->selectRaw("sum(case when plans.interval = 'year' then plans.price_cents / 12 else plans.price_cents end * subscriptions.quantity) as total")

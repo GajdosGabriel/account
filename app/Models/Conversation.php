@@ -20,7 +20,7 @@ use Illuminate\Support\Str;
 class Conversation extends Model
 {
     protected $fillable = [
-        'product_id', 'mailbox_id', 'organization_id',
+        'product_id', 'mailbox_id', 'organization_id', 'assigned_user_id',
         'ref_type', 'ref_id', 'ref_label', 'ref_url', 'thread_ref',
         'contact_email', 'contact_name', 'subject', 'status',
     ];
@@ -69,6 +69,12 @@ class Conversation extends Model
         return $this->belongsTo(Organization::class)->withTrashed();
     }
 
+    /** @return BelongsTo<User, $this> */
+    public function assignedUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_user_id')->withTrashed();
+    }
+
     /** @return HasMany<ConversationMessage, $this> */
     public function messages(): HasMany
     {
@@ -98,7 +104,7 @@ class Conversation extends Model
                 ->where(fn ($w) => $w
                     ->where(fn ($in) => $in->where('direction', ConversationMessage::IN)
                         ->where('status', '!=', MessageStatus::AutoReply->value))
-                    ->orWhere('source', ConversationMessage::SOURCE_INBOX)));
+                    ->orWhereIn('source', [ConversationMessage::SOURCE_INBOX, ConversationMessage::SOURCE_NOTE])));
     }
 
     /** @param Builder<self> $query */
@@ -136,6 +142,7 @@ class Conversation extends Model
     public function threadMessageIds(): array
     {
         $ids = $this->messages()
+            ->where('source', '!=', ConversationMessage::SOURCE_NOTE)
             ->whereNotNull('message_id')
             ->pluck('message_id')
             ->all();

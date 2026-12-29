@@ -358,6 +358,30 @@ class AccountClient
     }
 
     /**
+     * Štítky (segmenty), ktoré projekt posiela pri kontaktoch.
+     * Celý zoznam nahradí doterajší.
+     *
+     * @param  array<int, array{key: string, label: string, description?: string}>  $tags
+     */
+    public function registerMailingTags(array $tags): void
+    {
+        $this->request()->put('/api/v1/mailing/tags', ['tags' => $tags])->throw();
+    }
+
+    /**
+     * Kontakty odstránené v projekte (napr. zmazanie účtu) – v Accounte sa skryjú
+     * a čakajúce maily sa preskočia.
+     *
+     * @param  array<int, string>  $emails
+     */
+    public function removeMailingContacts(array $emails): int
+    {
+        return (int) $this->request()->post('/api/v1/mailing/contacts/remove', ['emails' => $emails])
+            ->throw()
+            ->json('data.removed');
+    }
+
+    /**
      * Kontakty so súhlasom so zasielaním ponúk (max. 1000 naraz).
      * Odhláseného človeka to späť neprihlási.
      *

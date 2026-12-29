@@ -2,6 +2,7 @@
 
 namespace App\Services\Mailing;
 
+use App\Enums\MessageStatus;
 use App\Models\ConversationMessage;
 use App\Models\Mailbox;
 use App\Models\MailingCampaign;
@@ -97,7 +98,7 @@ class MailingSender
                 ->join('mailing_campaigns as c', 'c.id', '=', 'mailing_deliveries.campaign_id')
                 ->where('mailing_deliveries.status', MailingDelivery::PENDING)
                 ->where('c.status', MailingCampaign::QUEUED)
-                ->where('c.scheduled_at', '<=', now())
+                ->where(fn ($q) => $q->whereNull('c.scheduled_at')->orWhere('c.scheduled_at', '<=', now()))
                 ->where(fn ($q) => $q->whereNull('mailing_deliveries.due_at')->orWhere('mailing_deliveries.due_at', '<=', now()))
                 ->when($full->isNotEmpty(), fn ($q) => $q->where(fn ($q) => $q->whereNull('c.mailbox_id')->orWhereNotIn('c.mailbox_id', $full)))
                 ->when($defaultFull->isNotEmpty(), fn ($q) => $q->where(fn ($q) => $q->whereNotNull('c.mailbox_id')->orWhereNotIn('c.product_id', $defaultFull)))
@@ -174,6 +175,10 @@ class MailingSender
     {
         if ($campaign->status !== MailingCampaign::QUEUED) {
             return __('mailing.errors.campaign_stopped');
+        }
+
+        if ($campaign->isAutomation() && $campaign->stop_on_reply && $delivery->ref_type && $this->customerReplied($campaign, $delivery)) {
+            return __('mailing.errors.replied');
         }
 
         if ($campaign->isReply()) {
@@ -420,5 +425,21 @@ class MailingSender
     public static function replySubject(string $subject): string
     {
         return preg_match('/^(re|aw|odp|odpoveď)\s*:/iu', $subject) ? $subject : 'Re: '.$subject;
+    }
+
+    private function customerReplied(MailingCampaign $campaign, MailingDelivery $delivery): bool
+    {
+        $since = $delivery->event_at ?? $delivery->created_at;
+
+        return ConversationMessage::query()
+            ->where('direction', ConversationMessage::IN)
+            ->where('status', MessageStatus::Received)
+            ->when($since, fn ($q) => $q->where('created_at', '>=', $since))
+            ->whereHas('conversation', fn ($q) => $q
+                ->where('product_id', $campaign->product_id)
+                ->where('ref_type', $delivery->ref_type)
+                ->where('ref_id', $delivery->ref_id)
+                ->where('contact_email', strtolower($delivery->email)))
+            ->exists();
     }
 }

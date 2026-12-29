@@ -99,5 +99,6 @@ return [
         'bounced' => 'Bounced',
         'received' => 'Received',
         'auto_reply' => 'Auto-reply',
+        'note' => 'Note',
     ],
 ];

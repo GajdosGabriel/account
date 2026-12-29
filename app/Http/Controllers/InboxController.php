@@ -6,14 +6,19 @@ use App\Enums\ConversationStatus;
 use App\Models\Conversation;
 use App\Models\ConversationAttachment;
 use App\Models\ConversationMessage;
+use App\Models\Mailbox;
 use App\Models\MailingCampaign;
+use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ReplyTemplate;
+use App\Models\User;
+use App\Services\Mailing\HtmlSanitizer;
 use App\Services\Messaging\ConversationService;
 use App\Services\Messaging\MessagingException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -34,33 +39,49 @@ class InboxController extends Controller
         $filters = $request->validate([
             'product' => ['nullable', 'string'],
             'status' => ['nullable', 'string'],
+            'assignee' => ['nullable', 'string'],
             'search' => ['nullable', 'string', 'max:120'],
             'automatic' => ['nullable', 'boolean'],
         ]);
 
         $status = $filters['status'] ?? null;
+        $assignee = $filters['assignee'] ?? null;
+        $user = $request->user();
+        $isMysql = in_array(DB::getDriverName(), ['mysql', 'mariadb'], true);
 
         $conversations = Conversation::query()
-            ->with(['product', 'organization'])
+            ->with(['product', 'organization', 'assignedUser'])
             // Vlákna len s automatickými mailmi (potvrdenie, kampaň) na požiadanie.
             ->when(! $request->boolean('automatic'), fn ($q) => $q->visibleInInbox())
             ->when($filters['product'] ?? null, fn ($q, $key) => $q->whereHas('product', fn ($p) => $p->where('key', $key)))
             // Spam je len vo svojej záložke.
             ->when($status !== ConversationStatus::Spam->value, fn ($q) => $q->notSpam())
-            ->when($status, function ($q, $status) {
+            ->when($status, function ($q, $status) use ($user) {
                 match ($status) {
+                    'mine' => $q->where('assigned_user_id', $user->id)
+                        ->where('status', '!=', ConversationStatus::Closed->value),
                     'unread' => $q->where('unread_count', '>', 0),
                     'unassigned' => $q->unassigned(),
                     'active' => $q->where('status', '!=', ConversationStatus::Closed->value),
                     default => $q->where('status', $status),
                 };
             })
-            ->when($filters['search'] ?? null, function ($q, $search) {
+            ->when($assignee, function ($q, $assignee) use ($user) {
+                match ($assignee) {
+                    'mine' => $q->where('assigned_user_id', $user->id),
+                    'unassigned' => $q->whereNull('assigned_user_id'),
+                    default => ctype_digit($assignee) ? $q->where('assigned_user_id', (int) $assignee) : $q,
+                };
+            })
+            ->when($filters['search'] ?? null, function ($q, $search) use ($isMysql) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $search).'%';
                 $q->where(fn ($w) => $w->where('contact_email', 'like', $like)
                     ->orWhere('contact_name', 'like', $like)
                     ->orWhere('subject', 'like', $like)
-                    ->orWhere('ref_label', 'like', $like));
+                    ->orWhere('ref_label', 'like', $like)
+                    ->orWhereHas('messages', fn ($m) => $isMysql
+                        ? $m->whereFullText(['subject', 'body_text'], $search)
+                        : $m->where(fn ($s) => $s->where('subject', 'like', $like)->orWhere('body_text', 'like', $like))));
             })
             ->orderByRaw('case when unread_count > 0 then 0 else 1 end')
             ->orderByDesc('last_message_at')
@@ -72,24 +93,83 @@ class InboxController extends Controller
             'conversations' => $conversations,
             'filters' => $filters,
             'products' => Product::query()->orderBy('name')->get(['key', 'name']),
+            'operators' => User::query()->orderBy('name')->get(['id', 'name']),
+            'mailboxes' => Mailbox::query()->with('product:id,key')->active()->orderByDesc('is_default')->orderBy('id')->get()
+                ->map(fn (Mailbox $m) => [
+                    'id' => $m->id,
+                    'product_key' => $m->product?->key,
+                    'label' => $m->from_name ? "{$m->from_name} <{$m->from_address}>" : $m->from_address,
+                    'signature' => $m->signature,
+                ]),
             'statuses' => $this->statusOptions(),
             'counts' => [
+                'mine' => Conversation::notSpam()
+                    ->visibleInInbox()
+                    ->where('assigned_user_id', $user->id)
+                    ->where('status', '!=', ConversationStatus::Closed->value)
+                    ->count(),
                 'unread' => Conversation::notSpam()->where('unread_count', '>', 0)->count(),
-                'unassigned' => Conversation::notSpam()->unassigned()->count(),
+                'unassigned' => Conversation::notSpam()->unassigned()
+                    ->when(! $request->boolean('automatic'), fn ($q) => $q->visibleInInbox())
+                    ->count(),
                 'spam' => Conversation::where('status', ConversationStatus::Spam)->count(),
             ],
+            'compose' => $request->boolean('compose') ? [
+                'email' => (string) $request->query('email', ''),
+                'name' => (string) $request->query('name', ''),
+                'organization_id' => $request->query('organization_id'),
+                'product' => $request->query('product'),
+            ] : null,
             'spamRetentionDays' => (int) config('accounts.messaging.spam_retention_days'),
         ]);
     }
 
+    public function store(Request $request): RedirectResponse
+    {
+        $maxKb = max(1, (int) (config('accounts.messaging.max_attachment_size') / 1024));
+
+        $data = $request->validate([
+            'product_key' => ['required', 'exists:products,key'],
+            'mailbox_id' => ['nullable', 'integer', 'exists:mailboxes,id'],
+            'organization_id' => ['nullable', 'uuid', 'exists:organizations,uuid'],
+            'to' => ['required', 'email:rfc', 'max:255'],
+            'to_name' => ['nullable', 'string', 'max:255'],
+            'subject' => ['required', 'string', 'max:255'],
+            'text' => ['nullable', 'string', 'max:20000', 'required_without:html'],
+            'html' => ['nullable', 'string', 'max:40000'],
+            'append_signature' => ['nullable', 'boolean'],
+            'attachments' => ['nullable', 'array', 'max:5'],
+            'attachments.*' => ['file', "max:{$maxKb}"],
+        ]);
+
+        $product = Product::where('key', $data['product_key'])->firstOrFail();
+        $organization = ! empty($data['organization_id'])
+            ? Organization::where('uuid', $data['organization_id'])->first()
+            : null;
+
+        try {
+            $message = $this->conversations->startFromInbox($product, $request->user(), [
+                ...$data,
+                'organization' => $organization,
+                'append_signature' => $request->boolean('append_signature', true),
+                'attachments' => $this->uploadedAttachments($request),
+            ]);
+        } catch (MessagingException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('inbox.show', $message->conversation)
+            ->with('success', __('messaging.inbox.compose_queued'));
+    }
+
     public function show(Request $request, Conversation $conversation): Response
     {
-        $conversation->load(['product', 'organization', 'mailbox', 'messages.attachments', 'messages.sender']);
+        $conversation->load(['product', 'organization', 'mailbox', 'assignedUser', 'messages.attachments', 'messages.sender']);
         $this->conversations->markRead($conversation);
 
         // Tá istá adresa alebo firma inde – len na informáciu, nič sa nezlučuje.
         $related = Conversation::query()
-            ->with('product')
+            ->with(['product', 'assignedUser'])
             ->whereKeyNot($conversation->id)
             ->whereNotNull('last_message_at')
             ->where(fn ($q) => $q->where('contact_email', $conversation->contact_email)
@@ -125,6 +205,7 @@ class InboxController extends Controller
                     'direction' => $m->direction,
                     'source' => $m->source,
                     'kind' => $m->kind,
+                    'is_note' => $m->isNote(),
                     'mailing' => $m->isFromMailing(),
                     'campaign' => $campaigns[$m->meta['campaign'] ?? 0] ?? null,
                     'status' => $m->status->value,
@@ -135,8 +216,13 @@ class InboxController extends Controller
                     'subject' => $m->subject,
                     'reply_text' => $m->reply_text,
                     'text' => $m->body_text,
-                    // HTML len pri odoslaných – prijaté HTML (vzdialené obrázky, pixely) neukazujeme.
-                    'html' => $m->direction === 'out' ? $m->body_html : null,
+                    // Prijaté HTML je sanitizované a v UI sa otvára s CSP bez vzdialených obrázkov.
+                    'html' => match ($m->direction) {
+                        ConversationMessage::OUT => $m->body_html,
+                        ConversationMessage::IN => filled($m->body_html) ? HtmlSanitizer::sanitize($m->body_html) : null,
+                        default => null,
+                    },
+                    'html_sanitized' => $m->direction === ConversationMessage::IN,
                     'error' => $m->error,
                     'sent_by' => $m->sender?->name,
                     'created_at' => $m->created_at?->toIso8601String(),
@@ -149,6 +235,9 @@ class InboxController extends Controller
             ],
             'related' => $related,
             'targets' => $targets,
+            'operators' => User::query()->orderBy('name')->get(['id', 'name']),
+            'mailbox_signature' => $conversation->mailbox?->signature,
+            'latest_message_id' => $conversation->messages->last()?->uuid,
             'statuses' => $this->statusOptions(),
             'templates' => $this->templates($request, $conversation),
             'templateContext' => $this->templateContext($request, $conversation),
@@ -157,15 +246,42 @@ class InboxController extends Controller
 
     public function reply(Request $request, Conversation $conversation): RedirectResponse
     {
+        $maxKb = max(1, (int) (config('accounts.messaging.max_attachment_size') / 1024));
+
         $data = $request->validate([
-            'text' => ['required', 'string', 'max:20000'],
+            'text' => ['nullable', 'string', 'max:20000', 'required_without:html'],
+            'html' => ['nullable', 'string', 'max:40000'],
             'subject' => ['nullable', 'string', 'max:255'],
             'template_ids' => ['nullable', 'array', 'max:10'],
             'template_ids.*' => ['integer'],
+            'attachments' => ['nullable', 'array', 'max:5'],
+            'attachments.*' => ['file', "max:{$maxKb}"],
+            'append_signature' => ['nullable', 'boolean'],
+            'last_seen_message_id' => ['nullable', 'uuid'],
+            'force' => ['nullable', 'boolean'],
         ]);
 
+        if (filled($data['last_seen_message_id'] ?? null) && ! $request->boolean('force')) {
+            $latest = $conversation->messages()->reorder('id', 'desc')->value('uuid');
+
+            if ($latest && $latest !== $data['last_seen_message_id']) {
+                return back()
+                    ->withInput()
+                    ->withErrors(['conflict' => __('messaging.inbox.reply_conflict')])
+                    ->with('error', __('messaging.inbox.reply_conflict'));
+            }
+        }
+
         try {
-            $this->conversations->reply($conversation, $request->user(), $data['text'], $data['subject'] ?? null);
+            $this->conversations->reply(
+                $conversation,
+                $request->user(),
+                (string) ($data['text'] ?? ''),
+                $data['subject'] ?? null,
+                $data['html'] ?? null,
+                $this->uploadedAttachments($request),
+                $request->boolean('append_signature', true),
+            );
         } catch (MessagingException $e) {
             return back()->with('error', $e->getMessage());
         }
@@ -177,6 +293,37 @@ class InboxController extends Controller
             ->each(fn (ReplyTemplate $t) => $t->markUsed());
 
         return back()->with('success', __('messaging.inbox.reply_queued'));
+    }
+
+    public function note(Request $request, Conversation $conversation): RedirectResponse
+    {
+        $data = $request->validate([
+            'text' => ['required', 'string', 'max:10000'],
+        ]);
+
+        $this->conversations->addNote($conversation, $request->user(), $data['text']);
+
+        return back()->with('success', __('messaging.inbox.note_saved'));
+    }
+
+    public function assign(Request $request, Conversation $conversation): RedirectResponse
+    {
+        $data = $request->validate([
+            'user_id' => ['nullable', 'integer', 'exists:users,id'],
+        ]);
+
+        $operator = ! empty($data['user_id']) ? User::find($data['user_id']) : null;
+        $this->conversations->assign($conversation, $operator);
+
+        return back()->with('success', __('messaging.inbox.assigned_updated'));
+    }
+
+    public function split(Conversation $conversation, string $message): RedirectResponse
+    {
+        $msg = ConversationMessage::query()->where('uuid', $message)->firstOrFail();
+        $split = $this->conversations->splitMessage($conversation, $msg);
+
+        return redirect()->route('inbox.show', $split)->with('success', __('messaging.inbox.split_done'));
     }
 
     public function status(Request $request, Conversation $conversation): RedirectResponse
@@ -273,8 +420,11 @@ class InboxController extends Controller
     /** Príloha – podpísaný odkaz, aby ho mohol použiť aj projekt z webhooku. */
     public function attachment(ConversationAttachment $attachment): StreamedResponse
     {
+        $contents = $attachment->contents();
+        abort_if($contents === null, 404);
+
         return response()->streamDownload(
-            fn () => print ($attachment->contents()),
+            fn () => print ($contents),
             $attachment->filename,
             array_filter(['Content-Type' => $attachment->mime]),
         );
@@ -296,6 +446,8 @@ class InboxController extends Controller
             'contact_name' => $c->contact_name,
             'organization' => $c->organization?->name,
             'organization_id' => $c->organization?->uuid,
+            'assigned_user' => $c->assignedUser?->name,
+            'assigned_user_id' => $c->assigned_user_id,
             'subject' => $c->subject,
             'status' => $c->status->value,
             'status_label' => $c->status->label(),
@@ -356,5 +508,25 @@ class InboxController extends Controller
             'value' => $s->value,
             'label' => $s->label(),
         ], $statuses));
+    }
+
+    /** @return array<int, array{filename: string, mime: ?string, content: string}> */
+    private function uploadedAttachments(Request $request): array
+    {
+        $attachments = [];
+
+        foreach ($request->file('attachments', []) as $file) {
+            if (! $file) {
+                continue;
+            }
+
+            $attachments[] = [
+                'filename' => $file->getClientOriginalName(),
+                'mime' => $file->getClientMimeType(),
+                'content' => (string) file_get_contents($file->getRealPath()),
+            ];
+        }
+
+        return $attachments;
     }
 }

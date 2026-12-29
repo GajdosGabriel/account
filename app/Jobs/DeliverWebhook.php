@@ -7,6 +7,7 @@ use App\Rules\PublicWebhookUrl;
 use App\Services\Webhooks\WebhookDispatcher;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 class DeliverWebhook implements ShouldQueue
@@ -17,9 +18,26 @@ class DeliverWebhook implements ShouldQueue
 
     public function handle(): void
     {
-        $delivery = WebhookDelivery::with('endpoint')->find($this->deliveryId);
+        $delivery = DB::transaction(function () {
+            $locked = WebhookDelivery::with('endpoint')->lockForUpdate()->find($this->deliveryId);
 
-        if (! $delivery || $delivery->isDelivered() || ! $delivery->endpoint?->is_active) {
+            if (! $locked || $locked->isDelivered() || $locked->failed_at !== null || ! $locked->endpoint?->is_active) {
+                return null;
+            }
+
+            if ($locked->attempts > 0 && ($locked->next_attempt_at === null || $locked->next_attempt_at->isFuture())) {
+                return null;
+            }
+
+            $locked->forceFill([
+                'attempts' => $locked->attempts + 1,
+                'next_attempt_at' => now()->addMinutes(5),
+            ])->save();
+
+            return $locked;
+        });
+
+        if (! $delivery) {
             return;
         }
 
@@ -28,7 +46,6 @@ class DeliverWebhook implements ShouldQueue
         // Kontrola aj pri odoslaní: staršie endpointy vznikli pred pravidlom
         // a DNS verejnej domény sa dá neskôr presmerovať do vnútornej siete.
         if (! PublicWebhookUrl::allowed($endpoint->url)) {
-            $delivery->increment('attempts');
             $delivery->forceFill([
                 'response_status' => null,
                 'response_body' => 'Adresa nie je verejná https adresa, doručenie zablokované.',
@@ -41,8 +58,6 @@ class DeliverWebhook implements ShouldQueue
 
         $body = json_encode($delivery->payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $timestamp = now()->getTimestamp();
-
-        $delivery->increment('attempts');
 
         try {
             // Bez presmerovaní – 302 by inak obišlo kontrolu adresy vyššie.

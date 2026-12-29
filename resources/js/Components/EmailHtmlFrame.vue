@@ -6,6 +6,8 @@ const props = defineProps({
     html: { type: String, required: true },
     // V konverzácii skryje citovanú predchádzajúcu správu (ako Gmail „···“) – vlákno sa inak opakuje v každej odpovedi.
     collapseQuotes: { type: Boolean, default: false },
+    // Pri prijatých e-mailoch zablokuje vzdialené obrázky a akékoľvek externé požiadavky.
+    blockRemote: { type: Boolean, default: false },
 });
 
 defineOptions({ inheritAttrs: false });
@@ -19,7 +21,10 @@ let observer = null;
 
 // Odkazy z e-mailu otvárame v novej karte – iframe je bez skriptov (sandbox bez allow-scripts).
 const doc = computed(() => {
-    const base = '<base target="_blank">';
+    const csp = props.blockRemote
+        ? '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:;">'
+        : '';
+    const base = `${csp}<base target="_blank">`;
 
     return /<head[^>]*>/i.test(props.html)
         ? props.html.replace(/<head[^>]*>/i, (head) => head + base)
@@ -64,8 +69,21 @@ const toggleQuote = () => {
     applyQuotes();
 };
 
+const sanitizeLinks = () => {
+    const document = frame.value?.contentDocument;
+    if (!document) return;
+
+    document.querySelectorAll('a[href]').forEach((link) => {
+        const href = (link.getAttribute('href') ?? '').trim();
+        if (href && !/^(https?:\/\/|mailto:|tel:|#)/i.test(href)) {
+            link.removeAttribute('href');
+        }
+    });
+};
+
 const onLoad = () => {
     quoteOpen.value = false;
+    sanitizeLinks();
     applyQuotes();
     fit();
     observer?.disconnect();

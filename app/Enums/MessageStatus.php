@@ -10,6 +10,7 @@ enum MessageStatus: string
     case Bounced = 'bounced';
     case Received = 'received';
     case AutoReply = 'auto_reply';
+    case Note = 'note';
 
     public function label(): string
     {
@@ -23,6 +24,7 @@ enum MessageStatus: string
             self::Sent => 'emerald',
             self::Failed, self::Bounced => 'rose',
             self::Received => 'sky',
+            self::Note => 'amber',
         };
     }
 }

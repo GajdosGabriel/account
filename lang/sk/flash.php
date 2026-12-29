@@ -120,6 +120,7 @@ return [
         'draft_not_sent' => 'Koncept sa neposiela. Najprv doklad vystav.',
         'not_overdue' => 'Doklad nie je po splatnosti.',
         'do_not_send' => 'Firma má nastavené „Doklady neposielať“ – zákazníkovi sa nič neodošle.',
+        'email_bounced' => 'Adresa :email je evidovaná ako trvalo nedoručiteľná (hard bounce).',
     ],
 
 ];

@@ -99,5 +99,6 @@ return [
         'bounced' => 'Unzustellbar',
         'received' => 'Empfangen',
         'auto_reply' => 'Automatische Antwort',
+        'note' => 'Notiz',
     ],
 ];

@@ -78,6 +78,19 @@ class ReplyTemplateTest extends TestCase
         $this->actingAs($this->user)->post('/inbox/templates', [
             'name' => 'Medzera', 'shortcut' => 'dve slova', 'body' => 'w',
         ])->assertSessionHasErrors('shortcut');
+
+        // Zdieľaná šablóna nesmie kolidovať ani so súkromnou skratkou iného operátora.
+        $colleague = User::factory()->create();
+        ReplyTemplate::create(['name' => 'Súkromná kolegu', 'shortcut' => 'mojaskratka', 'product_id' => $this->product->id, 'user_id' => $colleague->id, 'body' => 'x']);
+
+        $this->actingAs($this->user)->post('/inbox/templates', [
+            'name' => 'Tímová s rovnakou skratkou', 'shortcut' => 'mojaskratka', 'product_key' => 'zastavy', 'private' => false, 'body' => 'y',
+        ])->assertSessionHasErrors('shortcut');
+
+        // Vlastná súkromná šablóna s rovnakou skratkou však neprekáža.
+        $this->actingAs($this->user)->post('/inbox/templates', [
+            'name' => 'Moja súkromná', 'shortcut' => 'mojaskratka', 'product_key' => 'zastavy', 'private' => true, 'body' => 'y',
+        ])->assertSessionHasNoErrors();
     }
 
     public function test_sukromnu_sablonu_vidi_a_upravuje_len_autor(): void

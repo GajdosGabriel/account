@@ -6,6 +6,7 @@ import StatusBadge from '../../Components/StatusBadge.vue';
 import InputError from '../../Components/InputError.vue';
 import Icon from '../../Components/Icon.vue';
 import EmailHtmlFrame from '../../Components/EmailHtmlFrame.vue';
+import HtmlEditor from '../../Components/HtmlEditor.vue';
 import ReplyTemplatePicker from '../../Components/ReplyTemplatePicker.vue';
 import { locale, t } from '../../Composables/useLang';
 import { excerpt, renderTemplate, searchTemplates } from '../../Composables/useReplyTemplates';
@@ -15,13 +16,55 @@ const props = defineProps({
     conversation: { type: Object, required: true },
     related: { type: Array, default: () => [] },
     targets: { type: Array, default: () => [] },
+    operators: { type: Array, default: () => [] },
+    mailbox_signature: { type: String, default: null },
+    latest_message_id: { type: String, default: null },
     statuses: { type: Array, default: () => [] },
     templates: { type: Array, default: () => [] },
     templateContext: { type: Object, default: () => ({}) },
 });
 
-const replyForm = useForm({ text: '', subject: '', template_ids: [] });
+const replyForm = useForm({
+    text: '',
+    html: '',
+    subject: '',
+    template_ids: [],
+    attachments: [],
+    append_signature: true,
+    last_seen_message_id: props.latest_message_id,
+    force: false,
+});
+const noteForm = useForm({ text: '' });
 const mergeForm = useForm({ target: '' });
+const replyMode = ref('reply');
+const richText = ref(false);
+const replyFiles = ref(null);
+
+const onReplyFiles = (event) => {
+    replyForm.attachments = [...(event.target.files ?? [])];
+};
+const removeReplyFile = (index) => {
+    replyForm.attachments = replyForm.attachments.filter((_, i) => i !== index);
+};
+const sendNote = () => noteForm.post(`/inbox/${props.conversation.id}/note`, {
+    preserveScroll: true,
+    onSuccess: () => noteForm.reset(),
+});
+const assignOperator = (event) => router.post(
+    `/inbox/${props.conversation.id}/assign`,
+    { user_id: event.target.value ? Number(event.target.value) : null },
+    { preserveScroll: true },
+);
+const splitMessage = (messageId) => {
+    if (!confirm(t('messaging.inbox.split_confirm'))) return;
+    router.post(`/inbox/${props.conversation.id}/messages/${messageId}/split`);
+};
+const reloadThread = () => router.reload({
+    onSuccess: () => {
+        replyForm.last_seen_message_id = props.latest_message_id;
+        replyForm.clearErrors('conflict');
+    },
+});
 
 /* ---------- Šablóny odpovedí ---------- */
 
@@ -152,19 +195,38 @@ const toggle = (id) => {
 };
 
 // Odoslané e-maily ukazujeme tak, ako ich videl klient; text je na prepnutie.
+// Prijaté HTML je predvolene skryté – na klik sa otvorí s block-remote CSP.
 const asText = ref({});
+const showInboundHtml = ref({});
 const toggleText = (id) => {
     asText.value[id] = !asText.value[id];
 };
-const showHtml = (message) => message.html && !asText.value[message.id];
+const toggleInboundHtml = (id) => {
+    showInboundHtml.value[id] = !showInboundHtml.value[id];
+};
+const showHtml = (message) => {
+    if (!message.html) return false;
+    return message.direction === 'in' ? Boolean(showInboundHtml.value[message.id]) : !asText.value[message.id];
+};
 
-const sendReply = () => replyForm.post(`/inbox/${props.conversation.id}/reply`, {
-    preserveScroll: true,
-    onSuccess: () => {
-        replyForm.reset();
-        replyForm.template_ids = [];
-    },
-});
+const sendReply = (force = false) => {
+    replyForm.force = force;
+    replyForm.last_seen_message_id = force ? props.latest_message_id : replyForm.last_seen_message_id;
+
+    replyForm.post(`/inbox/${props.conversation.id}/reply`, {
+        forceFormData: true,
+        preserveScroll: true,
+        onSuccess: () => {
+            replyForm.reset('text', 'html', 'subject', 'attachments');
+            replyForm.template_ids = [];
+            replyForm.force = false;
+            replyForm.last_seen_message_id = props.latest_message_id;
+            if (replyFiles.value) replyFiles.value.value = '';
+        },
+    });
+};
+
+const canSendReply = computed(() => (richText.value ? replyForm.html.trim() : replyForm.text.trim()) !== '');
 
 const merge = () => mergeForm.post(`/inbox/${props.conversation.id}/merge`);
 
@@ -219,9 +281,10 @@ const normalize = (text) => (text ?? '').replace(/^\s*((re|fw|fwd|aw|wg|odp|tr)\
 const showSubject = (message) => message.subject && !normalize(title.value).includes(normalize(message.subject));
 
 const replySubject = computed(() => {
-    const subject = props.conversation.subject ?? '';
+    const latest = [...(props.conversation.messages ?? [])].reverse().find((m) => m.subject)?.subject;
+    const subject = latest ?? props.conversation.subject ?? '';
 
-    return /^re:/i.test(subject) ? subject : `Re: ${subject}`;
+    return /^(re|aw|odp|odpoveď)\s*:/iu.test(subject) ? subject : `Re: ${subject}`;
 });
 
 // Ctrl/⌘ + Enter odošle odpoveď bez siahania po myši.
@@ -271,6 +334,10 @@ const hasQuote = (message) => message.direction === 'in'
                     <Icon name="trash" :size="15" />
                     {{ t('messaging.inbox.delete') }}
                 </button>
+                <select v-if="!isSpam" :value="conversation.assigned_user_id ?? ''" class="w-auto py-1.5" :title="t('messaging.inbox.assignee')" :aria-label="t('messaging.inbox.assignee')" @change="assignOperator">
+                    <option value="">{{ t('messaging.inbox.assignee_none') }}</option>
+                    <option v-for="op in operators" :key="op.id" :value="op.id">{{ op.name }}</option>
+                </select>
                 <select v-if="!isSpam" :value="conversation.status" class="w-auto py-1.5" :title="t('messaging.inbox.change_status')" :aria-label="t('messaging.inbox.change_status')" @change="changeStatus">
                     <option v-for="s in statuses" :key="s.value" :value="s.value">{{ s.label }}</option>
                 </select>
@@ -318,10 +385,15 @@ const hasQuote = (message) => message.direction === 'in'
                 v-for="message in conversation.messages"
                 :key="message.id"
                 class="card p-5"
-                :class="message.mailing
-                    ? 'ml-6 border-dashed border-slate-200 bg-slate-50/70 opacity-80'
-                    : (message.direction === 'out' ? 'ml-6 border-brand-100 bg-brand-50/30' : 'mr-6')"
+                :class="message.is_note
+                    ? 'border-amber-200 bg-amber-50/70'
+                    : (message.mailing
+                        ? 'ml-6 border-dashed border-slate-200 bg-slate-50/70 opacity-80'
+                        : (message.direction === 'out' ? 'ml-6 border-brand-100 bg-brand-50/30' : 'mr-6'))"
             >
+                <p v-if="message.is_note" class="mb-2 flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                    {{ t('messaging.inbox.note_badge') }}
+                </p>
                 <p v-if="message.mailing" class="mb-3 flex items-center gap-1.5 text-xs font-medium text-slate-500">
                     <Icon name="send" :size="14" />
                     {{ message.campaign ? t('messaging.inbox.mailing_badge', { campaign: message.campaign }) : t('messaging.inbox.source.mailing') }}
@@ -342,16 +414,26 @@ const hasQuote = (message) => message.direction === 'in'
                 </header>
 
                 <p v-if="showSubject(message)" class="mt-3 text-sm font-medium text-slate-700">{{ message.subject }}</p>
-                <EmailHtmlFrame v-if="showHtml(message)" :html="message.html" collapse-quotes class="mt-3" />
+                <EmailHtmlFrame v-if="showHtml(message)" :html="message.html" collapse-quotes :block-remote="message.html_sanitized" class="mt-3" />
                 <div v-else class="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-slate-800">{{ body(message) }}</div>
 
-                <button v-if="message.html" type="button" class="mt-2 text-xs text-slate-500 hover:text-slate-900" @click="toggleText(message.id)">
-                    {{ asText[message.id] ? t('messaging.inbox.show_as_html') : t('messaging.inbox.show_as_text') }}
-                </button>
-
-                <button v-if="hasQuote(message)" type="button" class="mt-2 text-xs text-slate-500 hover:text-slate-900" @click="toggle(message.id)">
-                    {{ expanded[message.id] ? t('messaging.inbox.hide_full') : t('messaging.inbox.show_full') }}
-                </button>
+                <div class="mt-2 flex flex-wrap items-center gap-4">
+                    <button v-if="message.html && message.direction === 'out'" type="button" class="text-xs text-slate-500 hover:text-slate-900" @click="toggleText(message.id)">
+                        {{ asText[message.id] ? t('messaging.inbox.show_as_html') : t('messaging.inbox.show_as_text') }}
+                    </button>
+                    <button v-if="message.html && message.direction === 'in'" type="button" class="text-xs text-slate-500 hover:text-slate-900" @click="toggleInboundHtml(message.id)">
+                        {{ showInboundHtml[message.id] ? t('messaging.inbox.show_as_text') : t('messaging.inbox.show_inbound_html') }}
+                    </button>
+                    <button v-if="hasQuote(message) && !showHtml(message)" type="button" class="text-xs text-slate-500 hover:text-slate-900" @click="toggle(message.id)">
+                        {{ expanded[message.id] ? t('messaging.inbox.hide_full') : t('messaging.inbox.show_full') }}
+                    </button>
+                    <button
+                        v-if="!conversation.assigned && conversation.messages.length > 1 && !message.is_note"
+                        type="button"
+                        class="text-xs text-slate-500 hover:text-slate-900"
+                        @click="splitMessage(message.id)"
+                    >{{ t('messaging.inbox.split') }}</button>
+                </div>
 
                 <p v-if="message.error" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{{ message.error }}</p>
 
@@ -369,20 +451,62 @@ const hasQuote = (message) => message.direction === 'in'
                 </div>
             </article>
 
-            <!-- Odpoveď -->
-            <CardSection v-if="!isSpam" :title="t('messaging.inbox.reply_title')" icon="send">
-                <form class="space-y-3" @submit.prevent="sendReply">
+            <!-- Odpoveď / Interná poznámka -->
+            <CardSection v-if="!isSpam" :title="replyMode === 'note' ? t('messaging.inbox.note_tab') : t('messaging.inbox.reply_title')" :icon="replyMode === 'note' ? 'pencil' : 'send'">
+                <div class="mb-4 inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-sm">
+                    <button
+                        type="button"
+                        class="rounded-md px-3 py-1 font-medium transition"
+                        :class="replyMode === 'reply' ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-900'"
+                        @click="replyMode = 'reply'"
+                    >{{ t('messaging.inbox.reply_tab') }}</button>
+                    <button
+                        type="button"
+                        class="rounded-md px-3 py-1 font-medium transition"
+                        :class="replyMode === 'note' ? 'bg-amber-100 text-amber-900 shadow-sm ring-1 ring-amber-200' : 'text-slate-500 hover:text-slate-900'"
+                        @click="replyMode = 'note'"
+                    >{{ t('messaging.inbox.note_tab') }}</button>
+                </div>
+
+                <form v-if="replyMode === 'note'" class="space-y-3" @submit.prevent="sendNote">
+                    <p class="text-xs text-amber-800">{{ t('messaging.inbox.note_hint') }}</p>
+                    <textarea v-model="noteForm.text" rows="4" :placeholder="t('messaging.inbox.note_placeholder')" required></textarea>
+                    <InputError :message="noteForm.errors.text" />
+                    <div class="flex justify-end">
+                        <button type="submit" class="btn-primary bg-amber-600 hover:bg-amber-700" :disabled="noteForm.processing || !noteForm.text.trim()">
+                            {{ t('messaging.inbox.note_save') }}
+                        </button>
+                    </div>
+                </form>
+
+                <form v-else class="space-y-3" @submit.prevent="sendReply(false)">
+                    <div v-if="replyForm.errors.conflict" class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                        <p>{{ replyForm.errors.conflict }}</p>
+                        <div class="mt-2 flex flex-wrap gap-2">
+                            <button type="button" class="btn-secondary btn-sm" @click="reloadThread">{{ t('messaging.inbox.reply_conflict_reload') }}</button>
+                            <button type="button" class="btn-primary btn-sm" @click="sendReply(true)">{{ t('messaging.inbox.reply_conflict_force') }}</button>
+                        </div>
+                    </div>
+
                     <div>
                         <label for="reply_subject">{{ t('messaging.inbox.reply_subject') }}</label>
                         <input id="reply_subject" v-model="replyForm.subject" type="text" :placeholder="replySubject" />
                         <InputError :message="replyForm.errors.subject" />
                     </div>
                     <div>
-                        <div class="mb-1.5 flex items-end justify-between gap-3">
+                        <div class="mb-1.5 flex flex-wrap items-end justify-between gap-3">
                             <label for="reply_text" class="mb-0">{{ t('messaging.inbox.reply_text') }}</label>
-                            <ReplyTemplatePicker :templates="templates" :context="templateContext" @pick="applyTemplate" @save="openSave" />
+                            <div class="flex items-center gap-2">
+                                <button type="button" class="btn-secondary btn-sm" @click="richText = !richText">
+                                    {{ richText ? t('messaging.inbox.reply_plain_text') : t('messaging.inbox.reply_rich_text') }}
+                                </button>
+                                <ReplyTemplatePicker v-if="!richText" :templates="templates" :context="templateContext" @pick="applyTemplate" @save="openSave" />
+                            </div>
                         </div>
-                        <div class="relative">
+
+                        <HtmlEditor v-if="richText" id="reply_html" v-model="replyForm.html" :placeholder="t('messaging.inbox.reply_placeholder')" min-height="12rem" />
+
+                        <div v-else class="relative">
                             <textarea
                                 id="reply_text"
                                 ref="replyEl"
@@ -426,12 +550,29 @@ const hasQuote = (message) => message.direction === 'in'
                                 <li class="border-t border-slate-100 px-3 pt-1.5 pb-1 text-[11px] text-slate-400">{{ t('messaging.templates.suggest_hint') }}</li>
                             </ul>
                         </div>
-                        <InputError :message="replyForm.errors.text" />
+                        <InputError :message="replyForm.errors.text || replyForm.errors.html" />
                     </div>
+
+                    <div class="flex flex-wrap items-center gap-3 text-sm">
+                        <label class="mb-0 inline-flex cursor-pointer items-center gap-1.5 font-normal text-slate-600 hover:text-slate-900">
+                            <Icon name="paperclip" :size="15" />
+                            {{ t('messaging.inbox.reply_attachments') }}
+                            <input ref="replyFiles" type="file" multiple class="hidden" @change="onReplyFiles" />
+                        </label>
+                        <span v-for="(file, idx) in replyForm.attachments" :key="`${file.name}-${idx}`" class="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+                            {{ file.name }}
+                            <button type="button" class="text-slate-400 hover:text-rose-600" @click="removeReplyFile(idx)">×</button>
+                        </span>
+                        <label v-if="mailbox_signature" class="mb-0 ml-auto inline-flex items-center gap-2 font-normal text-slate-600">
+                            <input v-model="replyForm.append_signature" type="checkbox" />
+                            {{ t('messaging.inbox.reply_append_signature') }}
+                        </label>
+                    </div>
+                    <InputError :message="replyForm.errors.attachments" />
 
                     <div class="flex items-center justify-end gap-3">
                         <span class="hidden text-xs text-slate-500 sm:inline">{{ t('messaging.inbox.reply_shortcut') }}</span>
-                        <button type="submit" class="btn-primary" :disabled="replyForm.processing || !replyForm.text.trim()">
+                        <button type="submit" class="btn-primary" :disabled="replyForm.processing || !canSendReply">
                             <Icon name="send" :size="16" />
                             {{ replyForm.processing ? t('messaging.inbox.reply_sending') : t('messaging.inbox.reply_send') }}
                         </button>

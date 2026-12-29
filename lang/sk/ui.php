@@ -88,6 +88,21 @@ return [
         'remove_confirm' => 'Odobrať prístup operátorovi :email? Odhlási sa zo všetkých zariadení.',
         'invite_hint' => 'Na e-mail mu príde odkaz, cez ktorý si nastaví vlastné heslo.',
         'create_operator' => 'Vytvoriť operátora',
+        'notifications_title' => 'Upozornenia z Inboxu',
+        'notifications_hint' => 'Kedy chceš dostať e-mail o novej prichádzajúcej správe.',
+        'notifications_all' => 'Všetky nové správy',
+        'notifications_assigned' => 'Len konverzácie priradené mne',
+        'notifications_none' => 'Žiadne e-mailové upozornenia',
+        'notifications_products' => 'Sledované projekty (prázdne = všetky)',
+        'notifications_save' => 'Uložiť upozornenia',
+    ],
+
+    'org_comm' => [
+        'title' => 'Komunikácia',
+        'write' => 'Napísať firme',
+        'empty' => 'Zatiaľ žiadne konverzácie s touto firmou.',
+        'mailing' => 'Kontakty v Emailingu',
+        'open_inbox' => 'Otvoriť v Inboxe',
     ],
 
     'products' => [

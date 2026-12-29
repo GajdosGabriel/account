@@ -14,12 +14,16 @@ class ConversationMessage extends Model
 
     public const IN = 'in';
 
+    public const INTERNAL = 'int';
+
     /** Kto správu vytvoril: projekt cez API, operátor v inboxe, alebo prišla do schránky. */
     public const SOURCE_PROJECT = 'project';
 
     public const SOURCE_INBOX = 'inbox';
 
     public const SOURCE_IMAP = 'imap';
+
+    public const SOURCE_NOTE = 'note';
 
     /**
      * Automatický e-mail kampane z Emailingu. Ostáva vo vlákne, aby bolo
@@ -93,5 +97,10 @@ class ConversationMessage extends Model
     public function isFromMailing(): bool
     {
         return $this->source === self::SOURCE_MAILING;
+    }
+
+    public function isNote(): bool
+    {
+        return $this->source === self::SOURCE_NOTE;
     }
 }

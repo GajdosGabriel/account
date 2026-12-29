@@ -101,12 +101,26 @@ class ReplyExtractor
 
         $html = preg_replace('#<(script|style|head)\b[^>]*>.*?</\1>#is', '', $html) ?? $html;
         // Citácia v Gmaili/Apple Mail je v <blockquote> – označíme ju „>“,
-        // aby ju extract() vedel odrezať.
-        $html = preg_replace_callback('#<blockquote\b[^>]*>(.*?)</blockquote>#is', function ($m) {
-            $inner = self::htmlToText($m[1]);
+        // aby ju extract() vedel odrezať. Pri vnorených <blockquote> ideme
+        // od najvnútornejšej, inak by prvý </blockquote> ukončil vonkajšiu.
+        $depth = 0;
+        while ($depth++ < 20 && preg_match('#<blockquote\b#i', $html)) {
+            $replaced = preg_replace_callback(
+                '#<blockquote\b[^>]*>((?:(?!<blockquote\b).)*?)</blockquote>#is',
+                function ($m) {
+                    $inner = self::htmlToText($m[1]);
 
-            return "\n".preg_replace('/^/m', '> ', $inner)."\n";
-        }, $html) ?? $html;
+                    return "\n".preg_replace('/^/m', '> ', $inner)."\n";
+                },
+                $html,
+            );
+
+            if ($replaced === null || $replaced === $html) {
+                break;
+            }
+
+            $html = $replaced;
+        }
         $html = preg_replace('#<br\s*/?>#i', "\n", $html) ?? $html;
         $html = preg_replace('#</(p|div|li|tr|h[1-6])>#i', "\n", $html) ?? $html;
 

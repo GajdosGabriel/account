@@ -10,9 +10,18 @@ import { t } from '../../Composables/useLang';
 const props = defineProps({
     user: { type: Object, required: true },
     operators: { type: Array, default: () => [] },
+    inbox_notifications: { type: Object, default: () => ({ mode: 'none', products: [] }) },
+    products: { type: Array, default: () => [] },
 });
 
 const profileForm = useForm({ name: props.user.name, email: props.user.email });
+
+const notificationForm = useForm({
+    mode: props.inbox_notifications?.mode ?? 'none',
+    products: [...(props.inbox_notifications?.products ?? [])],
+});
+
+const updateNotifications = () => notificationForm.patch('/settings/notifications', { preserveScroll: true });
 
 const passwordForm = useForm({
     current_password: '', password: '', password_confirmation: '',
@@ -157,6 +166,47 @@ const removeOperator = (op) => {
                 </div>
                 <p class="text-xs text-slate-500">{{ t('ui.settings.invite_hint') }}</p>
                 <button type="submit" class="btn-primary btn-sm w-full" :disabled="operatorForm.processing">{{ t('ui.settings.create_operator') }}</button>
+            </form>
+        </CardSection>
+
+        <CardSection
+            class="lg:col-span-2"
+            icon="bell"
+            :title="t('ui.settings.notifications_title')"
+            :description="t('ui.settings.notifications_hint')"
+        >
+            <form class="space-y-4" @submit.prevent="updateNotifications">
+                <div class="space-y-2 text-sm">
+                    <label class="mb-0 flex items-center gap-2 font-normal">
+                        <input v-model="notificationForm.mode" type="radio" value="all" />
+                        {{ t('ui.settings.notifications_all') }}
+                    </label>
+                    <label class="mb-0 flex items-center gap-2 font-normal">
+                        <input v-model="notificationForm.mode" type="radio" value="assigned" />
+                        {{ t('ui.settings.notifications_assigned') }}
+                    </label>
+                    <label class="mb-0 flex items-center gap-2 font-normal">
+                        <input v-model="notificationForm.mode" type="radio" value="none" />
+                        {{ t('ui.settings.notifications_none') }}
+                    </label>
+                </div>
+
+                <div v-if="notificationForm.mode !== 'none' && products.length" class="border-t border-slate-100 pt-3">
+                    <p class="mb-2 text-xs font-medium text-slate-600">{{ t('ui.settings.notifications_products') }}</p>
+                    <div class="flex flex-wrap gap-3 text-sm">
+                        <label v-for="p in products" :key="p.key" class="mb-0 flex items-center gap-2 font-normal">
+                            <input v-model="notificationForm.products" type="checkbox" :value="p.key" />
+                            {{ p.name }}
+                        </label>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-3">
+                    <button type="submit" class="btn-primary" :disabled="notificationForm.processing">
+                        {{ t('ui.settings.notifications_save') }}
+                    </button>
+                    <span v-if="notificationForm.recentlySuccessful" class="text-sm text-emerald-600">{{ t('ui.settings.saved') }}</span>
+                </div>
             </form>
         </CardSection>
     </div>

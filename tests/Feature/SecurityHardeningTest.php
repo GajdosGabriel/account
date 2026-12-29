@@ -197,6 +197,70 @@ class SecurityHardeningTest extends TestCase
         $this->assertNotNull($delivery->fresh()->failed_at);
     }
 
+    public function test_api_odmietne_javascript_url_v_referencii(): void
+    {
+        $product = Product::factory()->create(['key' => 'test-projekt']);
+        [, $token] = ServiceClient::issue($product, 'api');
+
+        $this->withToken($token)->postJson('/api/v1/messages', [
+            'to' => 'jan@firma.test',
+            'subject' => 'Test',
+            'text' => 'Obsah',
+            'ref' => ['type' => 'order', 'id' => '1', 'label' => 'Objednávka 1', 'url' => 'javascript://komentar%0Aalert(1)'],
+        ])->assertStatus(422)->assertJsonValidationErrors('ref.url');
+
+        $this->withToken($token)->postJson('/api/v1/mailing/events', [
+            'event' => 'order_created',
+            'email' => 'jan@firma.test',
+            'ref' => ['type' => 'order', 'id' => '1', 'url' => 'javascript://komentar%0Aalert(1)'],
+        ])->assertStatus(422)->assertJsonValidationErrors('ref.url');
+    }
+
+    public function test_webhooks_retry_nezaradi_cerstvy_nepokuseny_webhook_a_zamok_zabrani_dvojitemu_odoslaniu(): void
+    {
+        config(['accounts.webhooks.allow_private' => true]);
+        Http::fake(['*' => Http::response(['ok' => true], 200)]);
+
+        $endpoint = WebhookEndpoint::create(['product_id' => Product::factory()->create()->id, 'url' => 'https://klient.test/hook']);
+        $delivery = WebhookDelivery::create([
+            'webhook_endpoint_id' => $endpoint->id,
+            'event_id' => 'e-fresh',
+            'event' => 'organization.updated',
+            'payload' => ['event' => 'organization.updated'],
+            'attempts' => 0,
+            'next_attempt_at' => now(),
+        ]);
+
+        // Kým prvý job ešte len čaká vo fronte (attempts = 0), cron ho nezaradí druhýkrát.
+        $this->artisan('webhooks:retry')->assertSuccessful();
+        $this->assertSame(0, $delivery->fresh()->attempts);
+
+        // Ak by sa druhý worker predsa dostal k rozpracovanému pokusu (attempts > 0, next_attempt_at v budúcnosti), preskočí ho.
+        $inFlight = WebhookDelivery::create([
+            'webhook_endpoint_id' => $endpoint->id,
+            'event_id' => 'e-inflight',
+            'event' => 'organization.updated',
+            'payload' => ['event' => 'organization.updated'],
+            'attempts' => 1,
+            'next_attempt_at' => now()->addMinutes(5),
+        ]);
+        (new DeliverWebhook($inFlight->id))->handle();
+        Http::assertNothingSent();
+    }
+
+    public function test_dashboard_nezapocita_predplatne_firmy_v_kosi_do_aktivnych_ani_mrr(): void
+    {
+        [$first] = $this->subscriptions();
+        $first->plan->forceFill(['price_cents' => 5000])->save();
+        $first->organization->delete();
+
+        $this->actingAs(User::factory()->create())
+            ->get('/dashboard')
+            ->assertInertia(fn ($page) => $page
+                ->where('stats.active', 0)
+                ->where('stats.mrr', '0,00 €'));
+    }
+
     /* ---------------- pomocné ---------------- */
 
     /** @return array{0: Subscription, 1: Subscription} */

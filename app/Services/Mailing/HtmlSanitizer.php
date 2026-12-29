@@ -18,7 +18,7 @@ class HtmlSanitizer
     /** Blokové značky, ktoré sa zahodia, ale ich obsah musí ostať na vlastnom riadku. */
     private const LINE_TAGS = ['div', 'blockquote', 'pre', 'h1', 'h4', 'h5', 'h6'];
 
-    private const ALLOWED_HREF = '/^(https?:\/\/|mailto:|\/)/i';
+    private const ALLOWED_HREF = '/^(https?:\/\/|mailto:|\/(?![\/\\\\]))/i';
 
     /** Štýly z editora (farba, pozadie, zarovnanie, veľkosť) – nič, čo by načítalo cudzí obsah. */
     private const ALLOWED_STYLES = ['color', 'background-color', 'text-align', 'font-size', 'font-weight', 'font-style', 'text-decoration'];

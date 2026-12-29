@@ -311,6 +311,10 @@ const variables = computed(() => [...new Set([...(trigger.value?.variables ?? []
                         <label v-if="isReply && trigger?.quotes" class="flex items-center gap-2 text-sm md:col-span-2">
                             <input v-model="form.quote_event" type="checkbox" /> {{ t('mailing.fields.quote_event') }}
                         </label>
+                        <label class="flex items-start gap-2 text-sm md:col-span-2">
+                            <input v-model="form.stop_on_reply" type="checkbox" class="mt-1" />
+                            <span>{{ t('mailing.fields.stop_on_reply') }}<br><span class="text-xs text-slate-500">{{ t('mailing.fields.stop_on_reply_hint') }}</span></span>
+                        </label>
                     </div>
                 </fieldset>
 

@@ -8,6 +8,7 @@ use App\Services\Messaging\MessagingWebhooks;
 use App\Services\Messaging\OutboundMailer;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Odoslanie správy z konverzácie.
@@ -24,13 +25,28 @@ class SendConversationMessage implements ShouldQueue
 
     public function handle(OutboundMailer $mailer, MessagingWebhooks $webhooks): void
     {
-        $message = ConversationMessage::with(['conversation.product', 'mailbox', 'attachments'])->find($this->messageId);
+        $message = DB::transaction(function () {
+            $locked = ConversationMessage::query()->lockForUpdate()->find($this->messageId);
 
-        if (! $message || $message->status !== MessageStatus::Queued) {
+            if (! $locked || $locked->status !== MessageStatus::Queued) {
+                return null;
+            }
+
+            if ($locked->attempts > 0 && ($locked->next_attempt_at === null || $locked->next_attempt_at->isFuture())) {
+                return null;
+            }
+
+            $locked->forceFill([
+                'attempts' => $locked->attempts + 1,
+                'next_attempt_at' => now()->addMinutes(5),
+            ])->save();
+
+            return $locked->load(['conversation.product', 'mailbox', 'attachments']);
+        });
+
+        if (! $message) {
             return;
         }
-
-        $message->increment('attempts');
 
         try {
             $mailer->send($message);

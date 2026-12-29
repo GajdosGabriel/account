@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\SharesMailingData;
+use App\Models\MailingCampaign;
 use App\Models\MailingContact;
 use App\Models\MailingDelivery;
 use App\Models\MailingLabel;
@@ -559,7 +560,10 @@ class MailingContactController extends Controller
 
         return MailingContact::query()
             ->when($product, fn ($q) => $q->where('mailing_contacts.product_id', $product->id))
-            ->when($filters['search'] ?? null, fn ($q, $s) => $q->where(fn ($q) => $q->where('email', 'like', '%'.$s.'%')->orWhere('name', 'like', '%'.$s.'%')))
+            ->when($filters['search'] ?? null, function ($q, $s) {
+                $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $s).'%';
+                $q->where(fn ($q) => $q->where('email', 'like', $like)->orWhere('name', 'like', $like));
+            })
             ->when($filters['tag'] ?? null, fn ($q, $tag) => $q->withTag($tag))
             ->when($state === 'active', fn ($q) => $q->reachable())
             // Bez súhlasu s ponukami: dostanú len oznámenia o službe.
@@ -597,6 +601,7 @@ class MailingContactController extends Controller
     {
         $contact->forceFill(['unsubscribed_at' => now()])->save();
         MailingDelivery::query()->where('contact_id', $contact->id)->where('status', MailingDelivery::PENDING)
+            ->whereHas('campaign', fn ($q) => $q->where('kind', '!=', MailingCampaign::SERVICE))
             ->update(['status' => MailingDelivery::SKIPPED, 'error' => __('mailing.errors.unsubscribed'), 'updated_at' => now()]);
 
         return true;

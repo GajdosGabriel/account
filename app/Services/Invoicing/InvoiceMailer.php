@@ -2,10 +2,16 @@
 
 namespace App\Services\Invoicing;
 
+use App\Enums\ConversationStatus;
 use App\Enums\InvoiceStatus;
+use App\Enums\MessageStatus;
 use App\Mail\InvoiceMail;
 use App\Mail\InvoiceReminderMail;
+use App\Models\Conversation;
+use App\Models\ConversationMessage;
 use App\Models\Invoice;
+use App\Models\Mailbox;
+use App\Models\MailSuppression;
 use DomainException;
 use Illuminate\Support\Facades\Mail;
 
@@ -41,6 +47,8 @@ class InvoiceMailer
         if (blank($recipient)) {
             throw new DomainException(__('flash.organization.no_billing_email'));
         }
+
+        $this->ensureNotHardBounced($invoice, $recipient);
 
         $verified = $this->recipientIsVerified($invoice, $recipient);
 
@@ -86,6 +94,14 @@ class InvoiceMailer
             ],
         );
 
+        $this->logToInbox(
+            $invoice,
+            $recipient,
+            'invoice.sent',
+            "{$invoice->type->label()} {$invoice->number}",
+            $message ?: "Doklad {$invoice->number} bol odoslaný na {$recipient}.",
+        );
+
         return $invoice->refresh();
     }
 
@@ -128,6 +144,8 @@ class InvoiceMailer
             throw new DomainException(__('flash.organization.no_billing_email'));
         }
 
+        $this->ensureNotHardBounced($invoice, $recipient);
+
         $mailer = Mail::to($recipient);
 
         if (config('invoicing.reminders.copy_to_supplier') && filled($supplier = config('invoicing.supplier.email'))) {
@@ -145,6 +163,14 @@ class InvoiceMailer
             'tone' => $tone,
             'days_overdue' => $invoice->daysOverdue(),
         ]);
+
+        $this->logToInbox(
+            $invoice,
+            $recipient,
+            'invoice.reminded',
+            "Upomienka: {$invoice->type->label()} {$invoice->number}",
+            "Odoslaná upomienka ({$tone}, {$invoice->daysOverdue()} dní po splatnosti) na {$recipient}.",
+        );
 
         return $invoice->refresh();
     }
@@ -210,5 +236,76 @@ class InvoiceMailer
         ]);
 
         return $invoice->refresh();
+    }
+
+    /** Odoslanie faktúry na trvalo nedoručiteľnú adresu by len znova vyvolalo bounce. */
+    protected function ensureNotHardBounced(Invoice $invoice, string $recipient): void
+    {
+        $productIds = $invoice->subscription?->product_id
+            ? [$invoice->subscription->product_id]
+            : ($invoice->organization?->products()->pluck('products.id')->all() ?? []);
+
+        if ($productIds === []) {
+            return;
+        }
+
+        $bounced = MailSuppression::query()
+            ->whereIn('product_id', $productIds)
+            ->where('email', strtolower(trim($recipient)))
+            ->where('reason', MailSuppression::HARD_BOUNCE)
+            ->exists();
+
+        if ($bounced) {
+            throw new DomainException(__('flash.invoice_errors.email_bounced', ['email' => $recipient]));
+        }
+    }
+
+    /** Zapíše odoslanú faktúru alebo upomienku do konverzácie v Inboxe. */
+    protected function logToInbox(Invoice $invoice, string $recipient, string $kind, string $subject, string $bodyText): void
+    {
+        try {
+            $product = $invoice->subscription?->product ?? $invoice->organization?->products()->first();
+            $mailbox = $product ? Mailbox::defaultFor($product) : null;
+
+            if (! $product || ! $mailbox) {
+                return;
+            }
+
+            $email = strtolower(trim($recipient));
+            $conversation = Conversation::query()->firstOrNew([
+                'product_id' => $product->id,
+                'ref_type' => 'invoice',
+                'ref_id' => (string) $invoice->id,
+                'contact_email' => $email,
+            ]);
+
+            $conversation->fill([
+                'organization_id' => $invoice->organization_id,
+                'ref_label' => $invoice->type->label().' '.$invoice->number,
+                'ref_url' => route('invoices.show', $invoice),
+                'subject' => $conversation->subject ?? $subject,
+            ]);
+            $conversation->mailbox_id ??= $mailbox->id;
+            $conversation->status ??= ConversationStatus::Waiting;
+            $conversation->last_outbound_at = now();
+            $conversation->last_message_at = now();
+            $conversation->save();
+
+            $conversation->messages()->create([
+                'mailbox_id' => $mailbox->id,
+                'direction' => ConversationMessage::OUT,
+                'source' => ConversationMessage::SOURCE_PROJECT,
+                'kind' => $kind,
+                'status' => MessageStatus::Sent,
+                'from_email' => $mailbox->from_address,
+                'from_name' => $mailbox->from_name,
+                'to_email' => $email,
+                'subject' => $subject,
+                'body_text' => $bodyText,
+                'sent_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 }

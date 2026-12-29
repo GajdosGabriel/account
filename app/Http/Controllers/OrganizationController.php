@@ -9,9 +9,11 @@ use App\Enums\VatMode;
 use App\Http\Requests\OrganizationRequest;
 use App\Http\Resources\InvoiceResource;
 use App\Models\AuditLog;
+use App\Models\Conversation;
 use App\Models\EntitlementOverride;
 use App\Models\Invoice;
 use App\Models\LinkRequest;
+use App\Models\MailingContact;
 use App\Models\Organization;
 use App\Models\Plan;
 use App\Models\Product;
@@ -278,6 +280,8 @@ class OrganizationController extends Controller
                 'outstanding' => number_format($outstanding / 100, 2, ',', ' ').' '.($organization->currency ?: 'EUR'),
                 'overdue_count' => $organization->invoices()->overdue()->count(),
             ],
+
+            ...$this->communicationData($organization),
         ]);
     }
 
@@ -557,5 +561,63 @@ class OrganizationController extends Controller
         app(EntitlementService::class)->flush($organization, $product);
 
         return back()->with('success', __('actions.flash.force_deleted'));
+    }
+
+    /** @return array{conversations: array<int, array<string, mixed>>, mailing_contacts: array<int, array<string, mixed>>} */
+    private function communicationData(Organization $organization): array
+    {
+        $emails = collect([$organization->email, $organization->billing_email, ...$organization->contacts->pluck('email')->all()])
+            ->filter()
+            ->map(fn ($email) => strtolower(trim((string) $email)))
+            ->unique()
+            ->values()
+            ->all();
+
+        $conversations = Conversation::query()
+            ->with(['product', 'assignedUser'])
+            ->where(fn ($q) => $q->where('organization_id', $organization->id)
+                ->when($emails !== [], fn ($w) => $w->orWhereIn('contact_email', $emails)))
+            ->orderByDesc('last_message_at')
+            ->limit(10)
+            ->get()
+            ->map(fn (Conversation $c) => [
+                'id' => $c->uuid,
+                'product' => $c->product?->name,
+                'ref_label' => $c->ref_label,
+                'subject' => $c->subject,
+                'contact_email' => $c->contact_email,
+                'assigned_user' => $c->assignedUser?->name,
+                'status' => $c->status->value,
+                'status_label' => $c->status->label(),
+                'status_tone' => $c->status->color(),
+                'unread' => $c->unread_count,
+                'last_message_at' => $c->last_message_at?->toIso8601String(),
+            ])
+            ->all();
+
+        $mailingContacts = MailingContact::query()
+            ->with('product:id,key,name')
+            ->where(fn ($q) => $q->where('organization_id', $organization->id)
+                ->when($emails !== [], fn ($w) => $w->orWhereIn('email', $emails)))
+            ->orderBy('email')
+            ->get()
+            ->map(fn (MailingContact $c) => [
+                'id' => $c->id,
+                'email' => $c->email,
+                'product' => $c->product?->name,
+                'product_key' => $c->product?->key,
+                'state' => match (true) {
+                    $c->unsubscribed_at !== null => 'unsubscribed',
+                    $c->bounced_at !== null => 'bounced',
+                    ! $c->hasConsent() => 'service',
+                    default => 'active',
+                },
+            ])
+            ->all();
+
+        return [
+            'conversations' => $conversations,
+            'mailing_contacts' => $mailingContacts,
+        ];
     }
 }

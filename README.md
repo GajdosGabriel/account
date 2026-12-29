@@ -479,3 +479,45 @@ resources/js/Pages/                   back-office UI
 4. **Párovanie platieb z výpisu** — `variable_symbol` je na to pripravený,
    chýba import bankového výpisu (CAMT.053 alebo CSV).
 5. **Kontrolný výkaz DPH** — export už dáta má, treba doplniť formát A1/A2.
+
+---
+
+## Komunikácia s klientmi (Inbox a Schránky)
+
+Spoločný inbox pre všetky pripojené projekty. Projekt posiela správy cez
+`/api/v1/messages`, Account ich odošle zo schránky projektu a odpovede z IMAP
+spáruje späť do vlákna (webhook `message.received`).
+
+- **Tímová práca:** priradenie zodpovedného operátora (`assigned_user_id`),
+  záložka *Moje*, interné poznámky vo vlákne (neodchádzajú klientovi ani do
+  projektu) a nastavenie e-mailových notifikácií pre každého operátora zvlášť.
+- **Odpovede a nová správa:** písanie novej konverzácie priamo z Inboxu alebo
+  z karty organizácie, voľba čistého textu (`/skratky`) alebo HTML editora,
+  prílohy, podpis schránky a ochrana pred súbežnou odpoveďou dvoch operátorov.
+- **Bezpečnosť a doručiteľnosť:** sanitizovaný HTML náhľad prijatých správ bez
+  vzdialených obrázkov, správa spamu s blokovaním odosielateľa, kontrola DNS
+  záznamov domény schránky (SPF, DMARC, DKIM) a prepojenie odoslaných faktúr
+  a upomienok s Inboxom.
+
+```powershell
+php artisan messaging:fetch        # každé 2 minúty (IMAP)
+php artisan messaging:retry        # každých 5 minút (neúspešné odoslania)
+php artisan messaging:purge-spam   # denne o 03:30
+```
+
+## Emailing (kampane a automatizácie)
+
+Hromadné ponuky, servisné oznámenia a udalostné automatizácie cez API
+(`/api/v1/mailing/*`).
+
+- **Segmentácia:** štítky z projektu (`tags`) + ručné štítky (`manual_tags`),
+  oddielený súhlas na ponuky a servisné správy, jednoklikové odhlásenie
+  (`RFC 8058`).
+- **Automatizácie:** spúšťače s oneskorením, možnosť odpovede priamo vo
+  vlákne veci a voľba *Zastaviť po odpovedi klienta* (`stop_on_reply`).
+- **Doručovanie:** dávkové odosielanie s hodinovým limitom na schránku,
+  sledovanie bounce adries do centrálneho `mail_suppressions`.
+
+```powershell
+php artisan mailing:send           # každú minútu po dávkach
+```

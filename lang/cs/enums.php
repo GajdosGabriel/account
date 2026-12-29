@@ -99,5 +99,6 @@ return [
         'bounced' => 'Nedoručeno',
         'received' => 'Přijato',
         'auto_reply' => 'Automatická odpověď',
+        'note' => 'Poznámka',
     ],
 ];

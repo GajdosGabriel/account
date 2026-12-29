@@ -121,8 +121,10 @@ class ReplyTemplateController extends Controller
             ? Product::where('key', $data['product_key'])->value('id')
             : null;
         $shortcut = filled($data['shortcut'] ?? null) ? mb_strtolower(ltrim($data['shortcut'], '/')) : null;
+        // Súkromnú upravuje len jej autor, zdieľanú si súkromnou urobí ten, kto ju práve upravuje.
+        $ownerId = ($data['private'] ?? false) ? ($template->user_id ?? $user->id) : null;
 
-        if ($shortcut && $this->shortcutTaken($shortcut, $productId, $template, $request)) {
+        if ($shortcut && $this->shortcutTaken($shortcut, $productId, $ownerId, $template)) {
             throw ValidationException::withMessages([
                 'shortcut' => __('messaging.templates.shortcut_taken', ['shortcut' => $shortcut]),
             ]);
@@ -134,8 +136,7 @@ class ReplyTemplateController extends Controller
             'product_id' => $productId,
             'subject' => filled($data['subject'] ?? null) ? trim($data['subject']) : null,
             'body' => rtrim($data['body']),
-            // Súkromnú upravuje len jej autor, zdieľanú si súkromnou urobí ten, kto ju práve upravuje.
-            'user_id' => ($data['private'] ?? false) ? ($template->user_id ?? $user->id) : null,
+            'user_id' => $ownerId,
         ]);
 
         return $template;
@@ -143,13 +144,13 @@ class ReplyTemplateController extends Controller
 
     /**
      * Koliduje so skratkou, ktorú by operátor videl v rovnakom projekte:
-     * spoločná šablóna koliduje so všetkými, projektová so spoločnými
-     * a s tým istým projektom.
+     * spoločná šablóna koliduje so všetkými (aj súkromnými), projektová so
+     * spoločnými a s tým istým projektom.
      */
-    private function shortcutTaken(string $shortcut, ?int $productId, ReplyTemplate $template, Request $request): bool
+    private function shortcutTaken(string $shortcut, ?int $productId, ?int $ownerId, ReplyTemplate $template): bool
     {
         return ReplyTemplate::query()
-            ->visibleTo($request->user())
+            ->when($ownerId !== null, fn ($q) => $q->where(fn ($w) => $w->whereNull('user_id')->orWhere('user_id', $ownerId)))
             ->when($template->exists, fn ($q) => $q->whereKeyNot($template->id))
             ->where('shortcut', $shortcut)
             ->when($productId, fn ($q) => $q->forProduct($productId))

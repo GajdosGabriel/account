@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\MailingCampaign;
 use App\Models\MailingContact;
 use App\Models\MailingDelivery;
 use App\Models\MailingLink;
@@ -38,6 +39,7 @@ class MailingPublicController extends Controller
             $contact->forceFill(['unsubscribed_at' => now()])->save();
 
             MailingDelivery::query()->where('contact_id', $contact->id)->where('status', MailingDelivery::PENDING)
+                ->whereHas('campaign', fn ($q) => $q->where('kind', '!=', MailingCampaign::SERVICE))
                 ->update(['status' => MailingDelivery::SKIPPED, 'error' => __('mailing.errors.unsubscribed'), 'updated_at' => now()]);
 
             $webhooks->unsubscribed($contact);

@@ -23,7 +23,21 @@ const props = defineProps({
     overrides: { type: Array, default: () => [] },
     invoices: { type: Array, default: () => [] },
     billing_summary: { type: Object, default: () => ({ total: 0, outstanding_cents: 0, outstanding: '0,00 €' }) },
+    conversations: { type: Array, default: () => [] },
+    mailing_contacts: { type: Array, default: () => [] },
 });
+
+const composeUrl = () => {
+    const email = props.organization.email || props.organization.billing_email_effective || '';
+    const params = new URLSearchParams({
+        compose: '1',
+        organization_id: props.organization.id,
+        name: props.organization.name ?? '',
+        ...(email ? { email } : {}),
+    });
+
+    return `/inbox?${params.toString()}`;
+};
 
 const decideLinkRequest = (id, decision) => router.post(
     `/organizations/${props.organization.id}/link-requests/${id}`,
@@ -783,6 +797,45 @@ const featuresOf = (key) => props.products.find((p) => p.key === key)?.features 
                     <button v-if="editingOverride" type="button" class="btn-secondary" @click="closeOverride">{{ t('common.form.cancel') }}</button>
                 </div>
             </form>
+        </CardSection>
+
+        <CardSection icon="inbox" :title="t('ui.org_comm.title')">
+            <template #action>
+                <Link :href="composeUrl()" class="btn-secondary btn-sm">
+                    <Icon name="send" :size="14" />
+                    {{ t('ui.org_comm.write') }}
+                </Link>
+            </template>
+
+            <ul v-if="conversations.length" class="divide-y divide-slate-100 text-sm">
+                <li v-for="c in conversations" :key="c.id" class="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                    <Link :href="`/inbox/${c.id}`" class="min-w-0 flex-1 hover:text-brand-700">
+                        <p class="truncate font-medium text-slate-900">
+                            {{ c.ref_label || c.subject || c.contact_email }}
+                        </p>
+                        <p class="truncate text-xs text-slate-500">
+                            {{ c.contact_email }}
+                            <template v-if="c.product"> · {{ c.product }}</template>
+                            <template v-if="c.assigned_user"> · {{ c.assigned_user }}</template>
+                        </p>
+                    </Link>
+                    <StatusBadge :status="c.status" :label="c.status_label" :tone="c.status_tone" />
+                </li>
+            </ul>
+            <p v-else class="py-4 text-center text-sm text-slate-500">{{ t('ui.org_comm.empty') }}</p>
+
+            <div v-if="mailing_contacts.length" class="mt-4 border-t border-slate-100 pt-4">
+                <p class="mb-2 text-xs font-medium text-slate-500">{{ t('ui.org_comm.mailing') }}</p>
+                <div class="flex flex-wrap gap-2 text-xs">
+                    <span
+                        v-for="mc in mailing_contacts"
+                        :key="mc.id"
+                        class="rounded-md bg-slate-100 px-2 py-1 text-slate-700"
+                    >
+                        {{ mc.email }} · {{ mc.product }} · {{ t(`mailing.contacts.state.${mc.state}`) }}
+                    </span>
+                </div>
+            </div>
         </CardSection>
     </div>
 </template>

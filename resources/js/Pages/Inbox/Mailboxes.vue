@@ -6,6 +6,7 @@ import InputError from '../../Components/InputError.vue';
 import PasswordInput from '../../Components/PasswordInput.vue';
 import Icon from '../../Components/Icon.vue';
 import { t } from '../../Composables/useLang';
+import { csrfHeaders } from '../../Composables/useCsrf';
 
 const props = defineProps({
     mailboxes: { type: Array, default: () => [] },
@@ -21,6 +22,7 @@ const blank = (productKey = props.products[0]?.key ?? '') => ({
     name: '',
     from_address: '',
     from_name: '',
+    signature: '',
     smtp_host: '',
     smtp_port: null,
     smtp_encryption: 'tls',
@@ -103,6 +105,30 @@ const groups = computed(() => {
 });
 
 const testing = ref(null);
+const checkingDns = ref(null);
+const dnsResults = ref({});
+
+const checkDns = async (mailbox) => {
+    checkingDns.value = mailbox.id;
+    try {
+        const res = await fetch(`/inbox/mailboxes/${mailbox.id}/dns`, {
+            method: 'POST',
+            headers: { Accept: 'application/json', ...csrfHeaders() },
+        });
+        if (res.ok) {
+            dnsResults.value = { ...dnsResults.value, [mailbox.id]: await res.json() };
+        }
+    } finally {
+        checkingDns.value = null;
+    }
+};
+
+const dnsBadgeClass = (status) => {
+    if (status === 'ok') return 'bg-emerald-50 text-emerald-700';
+    if (status === 'missing') return 'bg-rose-50 text-rose-700';
+
+    return 'bg-amber-50 text-amber-700';
+};
 
 const test = (mailbox) => router.post(`/inbox/mailboxes/${mailbox.id}/test`, {}, {
     preserveScroll: true,
@@ -169,6 +195,12 @@ const destroy = (mailbox) => {
                 <label for="mb_from_name">{{ t('messaging.mailboxes.from_name') }}</label>
                 <input id="mb_from_name" v-model="form.from_name" type="text" />
                 <InputError :message="form.errors.from_name" />
+            </div>
+            <div class="md:col-span-2">
+                <label for="mb_signature">{{ t('messaging.mailboxes.signature') }}</label>
+                <textarea id="mb_signature" v-model="form.signature" rows="3" :placeholder="t('messaging.mailboxes.signature_hint')"></textarea>
+                <p class="mt-1 text-xs text-slate-500">{{ t('messaging.mailboxes.signature_hint') }}</p>
+                <InputError :message="form.errors.signature" />
             </div>
         </div>
 
@@ -310,8 +342,22 @@ const destroy = (mailbox) => {
                             <Icon name="warning" :size="13" class="shrink-0" />
                             <span class="truncate">{{ m.imap_error }}</span>
                         </p>
+                        <div v-if="dnsResults[m.id]" class="mt-1.5 flex flex-wrap gap-1.5 text-xs">
+                            <span class="rounded px-1.5 py-0.5 font-medium" :class="dnsBadgeClass(dnsResults[m.id].spf.status)" :title="dnsResults[m.id].spf.record || ''">
+                                SPF: {{ t(`messaging.mailboxes.dns_${dnsResults[m.id].spf.status}`) }}
+                            </span>
+                            <span class="rounded px-1.5 py-0.5 font-medium" :class="dnsBadgeClass(dnsResults[m.id].dmarc.status)" :title="dnsResults[m.id].dmarc.record || ''">
+                                DMARC: {{ t(`messaging.mailboxes.dns_${dnsResults[m.id].dmarc.status}`) }}<template v-if="dnsResults[m.id].dmarc.policy"> (p={{ dnsResults[m.id].dmarc.policy }})</template>
+                            </span>
+                            <span class="rounded px-1.5 py-0.5 font-medium" :class="dnsBadgeClass(dnsResults[m.id].dkim.status)" :title="dnsResults[m.id].dkim.record || t('messaging.mailboxes.dns_dkim_hint')">
+                                DKIM: {{ dnsResults[m.id].dkim.status === 'ok' ? dnsResults[m.id].dkim.selector : t(`messaging.mailboxes.dns_${dnsResults[m.id].dkim.status}`) }}
+                            </span>
+                        </div>
                     </div>
                     <div class="flex shrink-0 gap-2">
+                        <button type="button" class="btn-secondary btn-sm" :disabled="checkingDns === m.id" @click="checkDns(m)">
+                            {{ checkingDns === m.id ? t('messaging.mailboxes.dns_checking') : t('messaging.mailboxes.dns_check') }}
+                        </button>
                         <button type="button" class="btn-secondary btn-sm" :disabled="testing !== null" @click="test(m)">
                             <Icon name="refresh" :size="14" :class="{ 'animate-spin': testing === m.id }" />
                             {{ testing === m.id ? t('messaging.mailboxes.testing') : t('messaging.mailboxes.test') }}

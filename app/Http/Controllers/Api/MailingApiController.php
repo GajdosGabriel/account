@@ -42,7 +42,7 @@ class MailingApiController extends ApiController
             'ref.type' => ['required_with:ref', 'string', 'max:60', 'regex:/^[a-z0-9_.\-]+$/i'],
             'ref.id' => ['required_with:ref', 'max:120'],
             'ref.label' => ['nullable', 'string', 'max:255'],
-            'ref.url' => ['nullable', 'url', 'max:500'],
+            'ref.url' => ['nullable', 'url:http,https', 'max:500'],
             'dedupe_key' => ['nullable', 'string', 'max:191'],
             'occurred_at' => ['nullable', 'date'],
             'variables' => ['nullable', 'array', 'max:50'],

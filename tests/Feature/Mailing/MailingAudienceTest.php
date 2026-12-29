@@ -383,6 +383,76 @@ class MailingAudienceTest extends TestCase
         $this->assertFalse(MailingContact::where('email', 'obe@firma.test')->sole()->matchesAudience($campaign));
     }
 
+    public function test_odhlasenie_z_ponuk_nezrusi_cakajuce_servisne_oznamenie(): void
+    {
+        $contact = $this->contact('jana@firma.test');
+        $offerCampaign = $this->campaign(['kind' => MailingCampaign::OFFER]);
+        $serviceCampaign = $this->campaign(['kind' => MailingCampaign::SERVICE]);
+
+        $offerDelivery = MailingDelivery::create([
+            'campaign_id' => $offerCampaign->id, 'contact_id' => $contact->id, 'email' => $contact->email,
+            'status' => MailingDelivery::PENDING, 'dedupe_key' => 'offer',
+        ]);
+        $serviceDelivery = MailingDelivery::create([
+            'campaign_id' => $serviceCampaign->id, 'contact_id' => $contact->id, 'email' => $contact->email,
+            'status' => MailingDelivery::PENDING, 'dedupe_key' => 'service',
+        ]);
+
+        $this->post("/m/u/{$contact->token}")->assertOk();
+
+        $this->assertSame(MailingDelivery::SKIPPED, $offerDelivery->fresh()->status);
+        $this->assertSame(MailingDelivery::PENDING, $serviceDelivery->fresh()->status);
+
+        // Rovnaké pravidlo platí aj pri ručnom odhlásení operátorom v administrácii.
+        $second = $this->contact('peter@firma.test');
+        $secondOffer = MailingDelivery::create([
+            'campaign_id' => $offerCampaign->id, 'contact_id' => $second->id, 'email' => $second->email,
+            'status' => MailingDelivery::PENDING, 'dedupe_key' => 'offer-2',
+        ]);
+        $secondService = MailingDelivery::create([
+            'campaign_id' => $serviceCampaign->id, 'contact_id' => $second->id, 'email' => $second->email,
+            'status' => MailingDelivery::PENDING, 'dedupe_key' => 'service-2',
+        ]);
+
+        $this->actingAs(User::factory()->create())
+            ->post("/mailing/contacts/{$second->id}/unsubscribe")
+            ->assertRedirect();
+
+        $this->assertSame(MailingDelivery::SKIPPED, $secondOffer->fresh()->status);
+        $this->assertSame(MailingDelivery::PENDING, $secondService->fresh()->status);
+    }
+
+    public function test_prehlad_emailingu_nezobrazuje_kontakty_projektu_v_kosi(): void
+    {
+        $this->contact('jana@firma.test');
+        $trashed = Product::factory()->create(['key' => 'zmazany', 'name' => 'Zmazaný projekt']);
+        MailingContact::create([
+            'product_id' => $trashed->id, 'email' => 'stary@firma.test', 'permission_note' => 'import',
+        ]);
+        $trashed->delete();
+
+        $this->actingAs(User::factory()->create())
+            ->get('/mailing')
+            ->assertInertia(fn ($page) => $page
+                ->has('contacts_by_product', 1)
+                ->where('contacts_by_product.0.key', 'anonymizer'));
+    }
+
+    public function test_automatizacia_bez_scheduled_at_sa_odosle(): void
+    {
+        MailingTrigger::create(['product_id' => $this->product->id, 'key' => 'order_paid', 'label' => 'Zaplatené']);
+        $contact = $this->contact('jana@firma.test');
+        $campaign = $this->campaign(['trigger_event' => 'order_paid', 'scheduled_at' => null]);
+
+        $delivery = MailingDelivery::create([
+            'campaign_id' => $campaign->id, 'contact_id' => $contact->id, 'email' => $contact->email,
+            'status' => MailingDelivery::PENDING, 'dedupe_key' => 'o:1', 'due_at' => now()->subMinute(),
+        ]);
+
+        $this->assertSame(1, app(MailingSender::class)->runBatch());
+        $this->assertSame(MailingDelivery::SENT, $delivery->fresh()->status);
+    }
+
     /** @param array<string, mixed> $attributes */
     private function campaign(array $attributes = []): MailingCampaign
     {

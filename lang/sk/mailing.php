@@ -52,6 +52,8 @@ return [
         'reply_in_thread' => 'Odpoveď vo vlákne veci (servisná správa)',
         'reply_hint' => 'Ide každému adresátovi veci, aj bez súhlasu s ponukami, ako odpoveď na systémový e-mail. Bez nadpisu, kupónu, merania a odhlásenia. Uvidíš ju v inboxe.',
         'quote_event' => 'Citovať systémový e-mail udalosti',
+        'stop_on_reply' => 'Zastaviť po odpovedi klienta',
+        'stop_on_reply_hint' => 'Ak klient medzitým odpovie v konverzácii k danej veci, čakajúce doručenie sa preskočí.',
         'mailbox' => 'Odosielateľ',
         'mailbox_default' => 'Predvolená schránka projektu',
         'layout' => 'Layout',
@@ -396,5 +398,6 @@ return [
         'unreachable' => 'Kontakt je odhlásený alebo nedoručiteľný.',
         'coupon_expired' => 'Platnosť zľavového kódu uplynula.',
         'unsubscribed' => 'Kontakt sa odhlásil.',
+        'replied' => 'Klient medzitým odpovedal v konverzácii.',
     ],
 ];

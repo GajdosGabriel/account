@@ -100,6 +100,7 @@ class MailingController extends Controller
             'contacts_by_product' => $product ? [] : MailingContact::query()
                 ->notBlocked()
                 ->join('products', 'products.id', '=', 'mailing_contacts.product_id')
+                ->whereNull('products.deleted_at')
                 ->groupBy('products.key', 'products.name')
                 ->orderBy('products.name')
                 ->get(['products.key', 'products.name', DB::raw('COUNT(*) as total')])
@@ -508,6 +509,7 @@ class MailingController extends Controller
             'track_opens' => (bool) $campaign->track_opens,
             'reply_in_thread' => (bool) $campaign->reply_in_thread,
             'quote_event' => (bool) ($campaign->quote_event ?? true),
+            'stop_on_reply' => (bool) $campaign->stop_on_reply,
         ];
     }
 
@@ -539,6 +541,7 @@ class MailingController extends Controller
             'track_opens' => ['boolean'],
             'reply_in_thread' => ['boolean'],
             'quote_event' => ['boolean'],
+            'stop_on_reply' => ['boolean'],
             ...self::audienceRules(),
         ]);
 
@@ -560,6 +563,7 @@ class MailingController extends Controller
             'delay_hours' => $data['delay_hours'] ?? 24,
             'reply_in_thread' => $reply,
             'quote_event' => $request->boolean('quote_event', true),
+            'stop_on_reply' => $request->boolean('stop_on_reply') && filled($data['trigger_event'] ?? null),
         ];
 
         if ($reply) {

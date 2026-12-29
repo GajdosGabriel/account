@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\Mailbox;
 use App\Models\Product;
+use App\Services\Messaging\MailboxDnsChecker;
 use App\Services\Messaging\MailboxReader;
 use App\Services\Messaging\OutboundMailer;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -35,6 +37,7 @@ class MailboxController extends Controller
                     'name' => $m->name,
                     'from_address' => $m->from_address,
                     'from_name' => $m->from_name,
+                    'signature' => $m->signature,
                     'smtp_host' => $m->smtp_host,
                     'smtp_port' => $m->smtp_port,
                     'smtp_encryption' => $m->smtp_encryption,
@@ -89,7 +92,7 @@ class MailboxController extends Controller
     {
         $results = [];
 
-        if ($mailbox->readsInbound()) {
+        if ($mailbox->hasImap()) {
             try {
                 $reader->test($mailbox);
                 if ($mailbox->imap_error !== null) {
@@ -116,6 +119,12 @@ class MailboxController extends Controller
         return back()->with('success', implode(' ', $results));
     }
 
+    /** Kontrola SPF, DMARC a bežných DKIM selektorov domény schránky. */
+    public function dns(Mailbox $mailbox, MailboxDnsChecker $checker): JsonResponse
+    {
+        return response()->json($checker->check($mailbox));
+    }
+
     /** @return array<string, mixed> */
     private function validated(Request $request, ?Mailbox $mailbox = null): array
     {
@@ -124,6 +133,7 @@ class MailboxController extends Controller
             'name' => ['required', 'string', 'max:120'],
             'from_address' => ['required', 'email', 'max:255'],
             'from_name' => ['nullable', 'string', 'max:255'],
+            'signature' => ['nullable', 'string', 'max:2000'],
             'smtp_host' => ['nullable', 'string', 'max:255'],
             'smtp_port' => ['nullable', 'integer', 'between:1,65535'],
             'smtp_encryption' => ['nullable', Rule::in(['tls', 'ssl'])],

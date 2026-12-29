@@ -84,4 +84,18 @@ class ReplyExtractorTest extends TestCase
 
         $this->assertSame('Vyhovuje.', (new ReplyExtractor)->extract($text));
     }
+
+    public function test_vnorene_html_blockquote_odreze_aj_text_za_vnutornym_citatom(): void
+    {
+        $html = '<div>Súhlasím s návrhom.</div>'
+            .'<blockquote class="gmail_quote">'
+            .'<div>Posielame upravený návrh.</div>'
+            .'<blockquote><div>Pôvodná otázka klienta</div></blockquote>'
+            .'<div>S pozdravom Tím podpory</div>'
+            .'</blockquote>';
+
+        $text = ReplyExtractor::htmlToText($html);
+
+        $this->assertSame('Súhlasím s návrhom.', (new ReplyExtractor)->extract($text));
+    }
 }

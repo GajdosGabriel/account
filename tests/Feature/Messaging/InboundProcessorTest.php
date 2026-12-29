@@ -551,6 +551,84 @@ class InboundProcessorTest extends TestCase
         $this->assertSame(2, WebhookDelivery::where('event', 'message.received')->count());
     }
 
+    public function test_otvorenie_a_zlucenie_nepriradenej_otazky_prepne_ciel_na_otvorene(): void
+    {
+        $this->sendOrderMessage('1', 'jan@firma.test');
+        $target = $this->sendOrderMessage('2', 'jan@firma.test')->conversation;
+        $this->assertSame(ConversationStatus::Waiting, $target->status);
+
+        $this->process($this->reply(from: 'jan@firma.test', body: 'Prosím o zmenu fakturačnej adresy.'));
+        $source = Conversation::unassigned()->sole();
+        $operator = User::factory()->create();
+
+        // Operátor detail najprv otvorí (čím klesne unread_count na 0) a potom zlúči.
+        $this->actingAs($operator)->get("/inbox/{$source->uuid}")->assertOk();
+        $this->assertSame(0, $source->fresh()->unread_count);
+
+        $this->actingAs($operator)
+            ->post("/inbox/{$source->uuid}/merge", ['target' => $target->uuid])
+            ->assertRedirect("/inbox/{$target->uuid}");
+
+        $this->assertSame(ConversationStatus::Open, $target->fresh()->status);
+    }
+
+    public function test_nepriradena_automaticka_odpoved_nezvysi_odznak_nepriradenych(): void
+    {
+        $this->process($this->reply(
+            from: 'dovolenka@klient.test',
+            body: 'Som mimo kancelárie.',
+            extraHeaders: "Auto-Submitted: auto-replied\r\n",
+        ));
+
+        $this->actingAs(User::factory()->create())
+            ->get('/inbox')
+            ->assertInertia(fn ($page) => $page
+                ->where('counts.unassigned', 0)
+                ->has('conversations.data', 0));
+    }
+
+    public function test_vypnuta_schranka_pri_teste_overi_aj_imap(): void
+    {
+        $this->mailbox->forceFill(['is_active' => false])->save();
+        $tested = false;
+
+        $this->app->instance(MailboxReader::class, new class($tested) implements MailboxReader
+        {
+            public function __construct(public bool &$tested) {}
+
+            public function fetch(Mailbox $mailbox, int $afterUid, int $limit): iterable
+            {
+                return [];
+            }
+
+            public function latestUid(Mailbox $mailbox): int
+            {
+                return 0;
+            }
+
+            public function test(Mailbox $mailbox): void
+            {
+                $this->tested = true;
+            }
+        });
+
+        $this->actingAs(User::factory()->create())
+            ->post("/inbox/mailboxes/{$this->mailbox->id}/test")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertTrue($tested);
+    }
+
+    public function test_chybajuca_priloha_na_disku_vrati_404(): void
+    {
+        $sent = $this->sendOrderMessage('1234', 'jan@firma.test');
+        $attachment = app(ConversationService::class)->storeAttachment($sent, 'faktura.pdf', 'application/pdf', 'PDF');
+        Storage::disk($attachment->disk)->delete($attachment->path);
+
+        $this->get($attachment->temporaryUrl())->assertNotFound();
+    }
+
     /* ------------------------------------------------------------- */
 
     private function sendOrderMessage(string $order, string $email): ConversationMessage

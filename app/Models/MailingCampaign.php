@@ -32,7 +32,7 @@ class MailingCampaign extends Model
     protected $fillable = [
         'product_id', 'mailbox_id', 'layout_id', 'name', 'kind', 'audience', 'subject', 'heading', 'body',
         'button_label', 'button_url', 'coupon_code', 'coupon_valid_to', 'status', 'scheduled_at',
-        'trigger_event', 'delay_hours', 'track_clicks', 'track_opens', 'reply_in_thread', 'quote_event', 'created_by',
+        'trigger_event', 'delay_hours', 'track_clicks', 'track_opens', 'reply_in_thread', 'quote_event', 'stop_on_reply', 'created_by',
     ];
 
     protected function casts(): array
@@ -45,6 +45,7 @@ class MailingCampaign extends Model
             'track_opens' => 'boolean',
             'reply_in_thread' => 'boolean',
             'quote_event' => 'boolean',
+            'stop_on_reply' => 'boolean',
             'audience' => 'array',
         ];
     }

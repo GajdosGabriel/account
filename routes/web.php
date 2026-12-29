@@ -237,6 +237,7 @@ Route::middleware('auth')->group(function () {
     Route::patch('inbox/mailboxes/{mailbox}', [MailboxController::class, 'update'])->name('mailboxes.update');
     Route::delete('inbox/mailboxes/{mailbox}', [MailboxController::class, 'destroy'])->name('mailboxes.destroy');
     Route::post('inbox/mailboxes/{mailbox}/test', [MailboxController::class, 'test'])->name('mailboxes.test');
+    Route::post('inbox/mailboxes/{mailbox}/dns', [MailboxController::class, 'dns'])->name('mailboxes.dns');
 
     // Šablóny odpovedí – tiež pred {conversation}.
     Route::get('inbox/templates', [ReplyTemplateController::class, 'index'])->name('reply-templates.index');
@@ -249,9 +250,13 @@ Route::middleware('auth')->group(function () {
     Route::delete('inbox/spam', [InboxController::class, 'emptySpam'])->name('inbox.empty-spam');
 
     Route::get('inbox', [InboxController::class, 'index'])->name('inbox.index');
+    Route::post('inbox', [InboxController::class, 'store'])->name('inbox.store');
     Route::get('inbox/{conversation}', [InboxController::class, 'show'])->name('inbox.show');
     Route::delete('inbox/{conversation}', [InboxController::class, 'destroy'])->name('inbox.destroy');
     Route::post('inbox/{conversation}/reply', [InboxController::class, 'reply'])->name('inbox.reply');
+    Route::post('inbox/{conversation}/note', [InboxController::class, 'note'])->name('inbox.note');
+    Route::post('inbox/{conversation}/assign', [InboxController::class, 'assign'])->name('inbox.assign');
+    Route::post('inbox/{conversation}/messages/{message}/split', [InboxController::class, 'split'])->name('inbox.split');
     Route::post('inbox/{conversation}/status', [InboxController::class, 'status'])->name('inbox.status');
     Route::post('inbox/{conversation}/merge', [InboxController::class, 'merge'])->name('inbox.merge');
     Route::post('inbox/{conversation}/spam', [InboxController::class, 'spam'])->name('inbox.spam');
@@ -318,6 +323,7 @@ Route::middleware('auth')->group(function () {
 
     Route::get('settings', [ProfileController::class, 'edit'])->name('settings.edit');
     Route::patch('settings/profile', [ProfileController::class, 'update'])->name('settings.profile.update');
+    Route::patch('settings/notifications', [ProfileController::class, 'updateNotifications'])->name('settings.notifications.update');
     Route::put('settings/password', [PasswordController::class, 'update'])->name('settings.password.update');
     Route::post('settings/operators', [ProfileController::class, 'storeOperator'])
         ->middleware('throttle:10,1')->name('settings.operators.store');

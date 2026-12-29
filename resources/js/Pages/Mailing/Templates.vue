@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import PageHeader from '../../Components/PageHeader.vue';
 import InputError from '../../Components/InputError.vue';
@@ -46,6 +46,15 @@ const destroyTemplate = (tpl) => confirm(t('mailing.templates.confirm_delete', {
 
 const templateLayouts = computed(() => props.layouts.filter((l) => l.product_key === template.product_key));
 const templateMailboxes = computed(() => props.mailboxes.filter((m) => m.product_key === template.product_key));
+
+watch(() => template.product_key, () => {
+    if (template.layout_id && !templateLayouts.value.some((l) => l.id === template.layout_id)) {
+        template.layout_id = null;
+    }
+    if (template.mailbox_id && !templateMailboxes.value.some((m) => m.id === template.mailbox_id)) {
+        template.mailbox_id = null;
+    }
+});
 
 /* ---------- layouty ---------- */
 

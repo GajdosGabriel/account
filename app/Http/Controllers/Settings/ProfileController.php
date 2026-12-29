@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Product;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,6 +20,7 @@ class ProfileController extends Controller
     public function edit(Request $request): Response
     {
         $user = $request->user();
+        $first = User::query()->orderBy('id')->value('id');
 
         return Inertia::render('Settings/Index', [
             'user' => [
@@ -26,6 +28,11 @@ class ProfileController extends Controller
                 'email' => $user->email,
                 'last_login_at' => $user->last_login_at?->diffForHumans(),
             ],
+            'inbox_notifications' => $user->inbox_notifications ?? [
+                'mode' => $user->id === $first ? 'all' : 'none',
+                'products' => [],
+            ],
+            'products' => Product::query()->orderBy('name')->get(['key', 'name']),
             'operators' => User::orderBy('name')->get(['id', 'name', 'email', 'last_login_at'])->map(fn (User $u) => [
                 'id' => $u->id,
                 'name' => $u->name,
@@ -46,6 +53,26 @@ class ProfileController extends Controller
         ]));
 
         AuditLog::record('profile.updated', $user);
+
+        return back()->with('success', __('flash.saved'));
+    }
+
+    public function updateNotifications(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'mode' => ['required', Rule::in(['all', 'assigned', 'none'])],
+            'products' => ['nullable', 'array'],
+            'products.*' => ['string', 'exists:products,key'],
+        ]);
+
+        $request->user()->forceFill([
+            'inbox_notifications' => [
+                'mode' => $data['mode'],
+                'products' => array_values(array_unique($data['products'] ?? [])),
+            ],
+        ])->save();
+
+        AuditLog::record('profile.notifications_updated', $request->user());
 
         return back()->with('success', __('flash.saved'));
     }

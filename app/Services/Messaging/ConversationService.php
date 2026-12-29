@@ -14,6 +14,7 @@ use App\Models\MailSuppression;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\Mailing\HtmlSanitizer;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -75,35 +76,164 @@ class ConversationService
         });
     }
 
-    /** Odpoveď operátora z inboxu. Píše sa obyčajný text. */
-    public function reply(Conversation $conversation, User $operator, string $text, ?string $subject = null): ConversationMessage
-    {
+    /**
+     * Odpoveď operátora z inboxu. Píše sa obyčajný text alebo HTML.
+     *
+     * @param  array<int, array{filename: string, mime?: ?string, content: string}>  $attachments
+     */
+    public function reply(
+        Conversation $conversation,
+        User $operator,
+        string $text = '',
+        ?string $subject = null,
+        ?string $html = null,
+        array $attachments = [],
+        bool $appendSignature = true,
+    ): ConversationMessage {
         $mailbox = $conversation->mailbox ?? $this->resolveMailbox($conversation->product, null);
 
         if (MailSuppression::blocks($conversation->product, $conversation->contact_email)) {
             throw MessagingException::suppressed($conversation->contact_email);
         }
 
-        return DB::transaction(function () use ($conversation, $operator, $text, $subject, $mailbox) {
+        [$finalText, $finalHtml] = $this->formatOutboundBody($text, $html, $mailbox, $appendSignature);
+
+        return DB::transaction(function () use ($conversation, $operator, $finalText, $finalHtml, $subject, $mailbox, $attachments) {
             $message = $this->queue($conversation, $mailbox, [
                 'source' => ConversationMessage::SOURCE_INBOX,
                 'kind' => 'inbox.reply',
                 'to_email' => $conversation->contact_email,
                 'subject' => $subject ?: $this->replySubject($conversation),
-                'body_html' => $this->textToHtml($text),
-                'body_text' => $text,
+                'body_html' => $finalHtml,
+                'body_text' => $finalText,
                 'sent_by_user_id' => $operator->id,
-            ]);
+            ], $attachments);
 
             $conversation->forceFill([
                 'status' => ConversationStatus::Answered,
                 'unread_count' => 0,
+                'assigned_user_id' => $conversation->assigned_user_id ?? $operator->id,
             ])->save();
 
             $conversation->messages()->where('direction', ConversationMessage::IN)->whereNull('read_at')
                 ->update(['read_at' => now()]);
 
             return $message;
+        });
+    }
+
+    /** Interná poznámka vo vlákne – nikam sa neposiela a projekt ju nevidí. */
+    public function addNote(Conversation $conversation, User $operator, string $text): ConversationMessage
+    {
+        return DB::transaction(function () use ($conversation, $operator, $text) {
+            /** @var ConversationMessage $message */
+            $message = $conversation->messages()->create([
+                'mailbox_id' => $conversation->mailbox_id,
+                'direction' => ConversationMessage::INTERNAL,
+                'source' => ConversationMessage::SOURCE_NOTE,
+                'kind' => 'inbox.note',
+                'status' => MessageStatus::Note,
+                'from_email' => $operator->email,
+                'from_name' => $operator->name,
+                'body_text' => $text,
+                'sent_by_user_id' => $operator->id,
+                'sent_at' => now(),
+            ]);
+
+            if ($conversation->last_message_at === null || $conversation->last_message_at->lt(now())) {
+                $conversation->forceFill(['last_message_at' => now()])->save();
+            }
+
+            return $message;
+        });
+    }
+
+    /** Priradenie (alebo uvoľnenie) zodpovedného operátora. */
+    public function assign(Conversation $conversation, ?User $operator): void
+    {
+        $conversation->forceFill(['assigned_user_id' => $operator?->id])->save();
+    }
+
+    /**
+     * Nová konverzácia začatá operátorom priamo z inboxu.
+     *
+     * @param  array{
+     *     to: string, to_name?: ?string, subject: string, text?: ?string, html?: ?string,
+     *     mailbox_id?: ?int, organization?: ?Organization, append_signature?: bool,
+     *     attachments?: array<int, array{filename: string, mime?: ?string, content: string}>
+     * }  $data
+     */
+    public function startFromInbox(Product $product, User $operator, array $data): ConversationMessage
+    {
+        $email = strtolower(trim($data['to']));
+
+        if (MailSuppression::blocks($product, $email)) {
+            throw MessagingException::suppressed($email);
+        }
+
+        $mailbox = ! empty($data['mailbox_id'])
+            ? Mailbox::query()->where('product_id', $product->id)->active()->find($data['mailbox_id'])
+            : null;
+        $mailbox ??= Mailbox::defaultFor($product) ?? throw MessagingException::noMailbox();
+
+        [$finalText, $finalHtml] = $this->formatOutboundBody(
+            (string) ($data['text'] ?? ''),
+            $data['html'] ?? null,
+            $mailbox,
+            (bool) ($data['append_signature'] ?? true),
+        );
+
+        return DB::transaction(function () use ($product, $operator, $data, $email, $mailbox, $finalText, $finalHtml) {
+            $conversation = Conversation::create([
+                'product_id' => $product->id,
+                'mailbox_id' => $mailbox->id,
+                'organization_id' => ($data['organization'] ?? null)?->id,
+                'assigned_user_id' => $operator->id,
+                'contact_email' => $email,
+                'contact_name' => $data['to_name'] ?? null,
+                'subject' => $data['subject'],
+                'status' => ConversationStatus::Answered,
+            ]);
+
+            return $this->queue($conversation, $mailbox, [
+                'source' => ConversationMessage::SOURCE_INBOX,
+                'kind' => 'inbox.compose',
+                'to_email' => $email,
+                'subject' => $data['subject'],
+                'body_html' => $finalHtml,
+                'body_text' => $finalText,
+                'sent_by_user_id' => $operator->id,
+            ], $data['attachments'] ?? []);
+        });
+    }
+
+    /**
+     * Oddelí jednu správu z nepriradenej konverzácie do novej všeobecnej konverzácie.
+     */
+    public function splitMessage(Conversation $conversation, ConversationMessage $message): Conversation
+    {
+        abort_if($conversation->isAssigned(), 422);
+        abort_unless($message->conversation_id === $conversation->id, 404);
+        abort_if($conversation->messages()->count() < 2, 422);
+
+        return DB::transaction(function () use ($conversation, $message) {
+            $split = Conversation::create([
+                'product_id' => $conversation->product_id,
+                'mailbox_id' => $conversation->mailbox_id,
+                'organization_id' => $conversation->organization_id,
+                'assigned_user_id' => $conversation->assigned_user_id,
+                'contact_email' => $conversation->contact_email,
+                'contact_name' => $conversation->contact_name,
+                'subject' => $message->subject ?? $conversation->subject,
+                'status' => $message->isInbound() ? ConversationStatus::Open : ConversationStatus::Answered,
+            ]);
+
+            $message->forceFill(['conversation_id' => $split->id])->save();
+
+            $this->recalculateTimestamps($conversation);
+            $this->recalculateTimestamps($split);
+
+            return $split;
         });
     }
 
@@ -317,14 +447,16 @@ class ConversationService
         abort_if($source->is($target), 422);
         abort_unless($source->product_id === $target->product_id, 422);
 
-        DB::transaction(function () use ($source, $target) {
+        DB::transaction(function () use ($source, $target, $notify) {
             $source->messages()->update(['conversation_id' => $target->id]);
 
             $target->forceFill([
                 'unread_count' => $target->unread_count + $source->unread_count,
                 'last_inbound_at' => max($target->last_inbound_at, $source->last_inbound_at),
                 'last_message_at' => max($target->last_message_at, $source->last_message_at),
-                'status' => $source->unread_count > 0 ? ConversationStatus::Open : $target->status,
+                'status' => ($source->unread_count > 0 || ($notify && $source->status === ConversationStatus::Open))
+                    ? ConversationStatus::Open
+                    : $target->status,
             ])->save();
 
             $source->delete();
@@ -373,5 +505,42 @@ class ConversationService
         return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">'
             .nl2br(e($text))
             .'</div>';
+    }
+
+    /** @return array{0: string, 1: string} */
+    private function formatOutboundBody(string $text, ?string $html, Mailbox $mailbox, bool $appendSignature): array
+    {
+        $cleanHtml = filled($html) ? HtmlSanitizer::sanitize($html) : null;
+        $finalText = trim($text);
+
+        if ($finalText === '' && $cleanHtml !== null) {
+            $finalText = ReplyExtractor::htmlToText($cleanHtml);
+        }
+
+        if ($appendSignature && filled($mailbox->signature)) {
+            $signature = trim((string) $mailbox->signature);
+            $finalText = $finalText !== '' ? $finalText."\n\n".$signature : $signature;
+
+            if ($cleanHtml !== null) {
+                $cleanHtml .= '<div style="margin-top:16px;color:#475569">'.nl2br(e($signature)).'</div>';
+            }
+        }
+
+        return [$finalText, $cleanHtml ?? $this->textToHtml($finalText)];
+    }
+
+    private function recalculateTimestamps(Conversation $conversation): void
+    {
+        $messages = $conversation->messages()->get();
+
+        $conversation->forceFill([
+            'last_inbound_at' => $messages->where('direction', ConversationMessage::IN)->max('created_at'),
+            'last_outbound_at' => $messages->where('direction', ConversationMessage::OUT)->max('created_at'),
+            'last_message_at' => $messages->max('created_at'),
+            'unread_count' => $messages->where('direction', ConversationMessage::IN)
+                ->where('status', '!=', MessageStatus::AutoReply)
+                ->whereNull('read_at')
+                ->count(),
+        ])->save();
     }
 }
